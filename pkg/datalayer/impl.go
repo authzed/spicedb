@@ -94,6 +94,11 @@ type LatestRevisionProvider interface {
 
 // observeRevision records rev and its schema hash if rev is newer than the recorded revision.
 // A concurrent revision (Postgres) does not replace the recorded revision.
+//
+// The caller guarantees that the schema at rev has hash h: either h came from a WriteSchema
+// that committed as rev, or h is a precondition that the datastore held until rev committed.
+// Keeping only the newest rev means any hashless token at or before the recorded rev can be
+// served from that rev without an extra HeadRevision call.
 func (d *defaultDataLayer) observeRevision(rev datastore.Revision, h SchemaHash) {
 	if !d.schemaMode.ReadsFromNew() || h == "" || h.IsBypassSentinel() || rev == nil || rev == datastore.NoRevision {
 		return
@@ -362,6 +367,22 @@ type readWriteTransaction struct {
 	// preconditionHash, when non-empty, is the hash the datastore asserted at tx open time
 	// (via WithSchemaHashPrecondition). ReadSchema uses it directly for cache lookup.
 	preconditionHash SchemaHash
+
+	// writtenHash is the hash from WriteSchema in this transaction, if any.
+	writtenHash SchemaHash
+}
+
+func (t *readWriteTransaction) SchemaHash() SchemaHash {
+	if !t.schemaMode.ReadsFromNew() {
+		return NoSchemaHashInLegacyMode
+	}
+	if t.writtenHash != "" {
+		return t.writtenHash
+	}
+	if t.preconditionHash != "" {
+		return t.preconditionHash
+	}
+	return NoSchemaHashInTransaction
 }
 
 func (t *readWriteTransaction) ReadSchema(ctx context.Context) (SchemaReader, error) {
@@ -417,6 +438,7 @@ func (t *readWriteTransaction) WriteSchema(ctx context.Context, definitions []da
 		if err != nil {
 			return "", err
 		}
+		t.writtenHash = schemaHash
 		if t.onSchemaWritten != nil {
 			t.onSchemaWritten(schemaHash, schema)
 		}

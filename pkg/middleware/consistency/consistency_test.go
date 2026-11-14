@@ -720,3 +720,37 @@ func TestAtLeastAsFreshHashlessTokenConcurrentWithObservedUsesHead(t *testing.T)
 	require.Equal(t, datalayer.SchemaHash("headhash"), hash)
 	ds.AssertExpectations(t)
 }
+
+// TestAtLeastAsFreshHashlessTokenSchemaHashCyclesABA verifies that when the schema
+// changes A→B→A within the quantization window, the middleware does not mistakenly
+// serve from the stale pre-B observation (rev 50, hash A) for a token from the B
+// period (rev 123). It must use the post-A head (rev 145) instead, even though both
+// observations carry the same hash value.
+func TestAtLeastAsFreshHashlessTokenSchemaHashCyclesABA(t *testing.T) {
+	// earlyRev (50) was observed when the schema had hash A. The token comes from
+	// the B period at exact (123). earlyRev < exact, so atLeast(earlyRev, exact) is
+	// false and the middleware must call HeadRevision. Head (145) is back to hash A.
+	earlyRev := revisions.NewForTransactionID(50)
+
+	ds := &proxy_test.MockDatastore{}
+	// First HeadRevision call seeds the DataLayer's observed revision at earlyRev with hash A.
+	ds.On("HeadRevision").Return(datastore.RevisionWithSchemaHash{Revision: earlyRev, SchemaHash: "hashA"}, nil).Once()
+	ds.On("OptimizedRevision").Return(datastore.RevisionWithSchemaHashAndValidity{Revision: optimizedWithHash.Revision, SchemaHash: optimizedWithHash.SchemaHash}, nil).Once()
+	ds.On("RevisionFromString", exact.String()).Return(exact, nil).Once()
+	// Second HeadRevision call is what the middleware falls back to because earlyRev < exact.
+	// Schema has cycled back to A at head (145).
+	ds.On("HeadRevision").Return(headWithHash, nil).Once()
+	dl := datalayer.NewDataLayer(ds, datalayer.WithSchemaMode(datalayer.SchemaModeReadNewWriteNew))
+
+	// Seed the observation at earlyRev.
+	_, _, err := dl.HeadRevision(t.Context())
+	require.NoError(t, err)
+
+	// Token is hashless (from the B period). The DataLayer has observed earlyRev with
+	// hash A, but earlyRev < exact, so the middleware must not use that observation.
+	// It calls HeadRevision and gets head (145) with hash A.
+	rev, hash := addAtLeastAsFresh(t, dl, zedtoken.MustNewFromRevisionForTesting(exact, datalayer.NoSchemaHashInLegacyZedToken))
+	require.True(t, head.Equal(rev))
+	require.Equal(t, datalayer.SchemaHash("testhash"), hash) // headWithHash.SchemaHash
+	ds.AssertExpectations(t)
+}
