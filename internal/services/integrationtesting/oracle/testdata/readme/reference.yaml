@@ -1,0 +1,37 @@
+schema: |+
+  use self
+
+  definition example/user {}
+
+  definition example/group {
+    relation member: example/user | example/group#member
+  }
+
+  definition example/folder {
+    relation viewer: example/user | example/user:* | example/group#member
+  }
+
+  definition example/document {
+    relation parent: example/folder
+    relation owner: example/user
+    relation editor: example/user
+    relation viewer: example/user
+    relation banned: example/user
+    permission write = owner
+    permission view = viewer + write
+    permission edit_and_view = editor & viewer
+    permission view_unbanned = viewer - banned
+    permission folder_view = parent->viewer
+    permission folder_view_any = parent.any(viewer)
+    permission folder_view_all = parent.all(viewer)
+    permission nothing = nil
+    permission myself = self
+    permission nested = (viewer + editor) - banned
+  }
+
+relationships: |-
+  example/group:eng#member@example/user:tom
+  example/folder:shared#viewer@example/group:eng#member
+  example/folder:public#viewer@example/user:*
+  example/document:firstdoc#parent@example/folder:shared
+  example/document:firstdoc#viewer@example/user:fred

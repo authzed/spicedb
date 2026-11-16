@@ -145,8 +145,9 @@ func Compute(ctx context.Context, clingo Clingo, populated *validationfile.Popul
 	o.logf("oracle: solving %d objects in %d worlds (%d bytes of program)",
 		len(program.Objects), len(program.Worlds), len(program.Text))
 
-	// The worlds share no atoms, so there is exactly one model overall if and only if
-	// there is exactly one model in every world.
+	// Every rule stays within a single world, and the only atoms the worlds share are
+	// facts, so the program is a disjoint union of per-world programs: there is exactly
+	// one model overall if and only if there is exactly one model in every world.
 	model, output, err := clingo.solve(ctx, program.Text)
 	if err != nil {
 		return nil, err
