@@ -426,7 +426,7 @@ func (pgd *pgDatastore) SnapshotReader(revRaw datastore.Revision) datastore.Read
 
 	queryFuncs := pgxcommon.QuerierFuncsFor(pgd.readPool)
 	if pgd.inStrictReadMode {
-		queryFuncs = strictReaderQueryFuncs{wrapped: queryFuncs, revision: rev}
+		queryFuncs = strictReaderQueryFuncs{wrapped: queryFuncs, batcher: pgd.readPool, revision: rev}
 	}
 
 	executor := common.QueryRelationshipsExecutor{
