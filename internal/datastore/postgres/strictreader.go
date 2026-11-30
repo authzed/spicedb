@@ -18,8 +18,19 @@ import (
 // This assertion ensures that the transaction is not reading from the future or from a
 // transaction that has not been committed on the replica.
 type strictReaderQueryFuncs struct {
-	wrapped  pgxcommon.DBFuncQuerier
+	wrapped pgxcommon.DBFuncQuerier
+
+	// batcher, when set, lets reads at a revision that carries its own
+	// transaction ID check the replica first and then read, in one round trip
+	// on one connection. See checkThenRead.
+	batcher  batchSender
 	revision postgresRevision
+}
+
+// batchSender sends a batch of statements over a single connection.
+// *pgx.Conn, *pgxpool.Pool and pgxcommon.ConnPooler all implement it.
+type batchSender interface {
+	SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults
 }
 
 func (srqf strictReaderQueryFuncs) ExecFunc(ctx context.Context, tagFunc func(ctx context.Context, tag pgconn.CommandTag, err error) error, sql string, args ...any) error {
@@ -29,11 +40,76 @@ func (srqf strictReaderQueryFuncs) ExecFunc(ctx context.Context, tagFunc func(ct
 }
 
 func (srqf strictReaderQueryFuncs) QueryFunc(ctx context.Context, rowsFunc func(ctx context.Context, rows pgx.Rows) error, sql string, args ...any) error {
+	if txID, ok := srqf.checkFirstTxID(); ok {
+		return srqf.rewriteError(srqf.checkThenRead(ctx, txID, sql, args, func(br pgx.BatchResults) error {
+			rows, err := br.Query()
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			if err := rowsFunc(ctx, rows); err != nil {
+				return err
+			}
+			rows.Close()
+			if rows.Err() != nil {
+				return rows.Err()
+			}
+			return nil
+		}))
+	}
 	return srqf.rewriteError(srqf.wrapped.QueryFunc(ctx, rowsFunc, srqf.addAssertToSelectSQL(sql), append([]any{pgx.QueryExecModeSimpleProtocol}, args...)...))
 }
 
 func (srqf strictReaderQueryFuncs) QueryRowFunc(ctx context.Context, rowFunc func(ctx context.Context, row pgx.Row) error, sql string, args ...any) error {
+	if txID, ok := srqf.checkFirstTxID(); ok {
+		return srqf.rewriteError(srqf.checkThenRead(ctx, txID, sql, args, func(br pgx.BatchResults) error {
+			return rowFunc(ctx, br.QueryRow())
+		}))
+	}
 	return srqf.rewriteError(srqf.wrapped.QueryRowFunc(ctx, rowFunc, srqf.addAssertToSelectSQL(sql), append([]any{pgx.QueryExecModeSimpleProtocol}, args...)...))
+}
+
+// checkFirstTxID returns the revision's own transaction ID when the read can
+// use checkThenRead. Revisions returned by writes and quantized revisions carry
+// one; head revisions (fully_consistent) do not, and keep the inline guard.
+func (srqf strictReaderQueryFuncs) checkFirstTxID() (uint64, bool) {
+	if srqf.batcher == nil {
+		return 0, false
+	}
+	txID, ok := srqf.revision.OptionalTransactionID()
+	if !ok {
+		return 0, false
+	}
+	return txID.Uint64, true
+}
+
+// checkThenRead runs the guard as its own statement and then the read, in one
+// pipelined batch on one connection, so a single round trip.
+//
+// The guard runs first. Under READ COMMITTED each statement takes its own
+// snapshot, and the read's snapshot is taken after the guard has run, so when
+// the guard passes the read's snapshot is at least as new as the one the guard
+// approved. Neither condition can be undone by a newer snapshot: xmin only
+// advances, and a transaction the replica reports committed stays committed.
+// If the guard raises, Postgres skips the read.
+func (srqf strictReaderQueryFuncs) checkThenRead(ctx context.Context, txID uint64, sql string, args []any, read func(pgx.BatchResults) error) (err error) {
+	batch := &pgx.Batch{}
+	batch.Queue("SELECT " + srqf.revision.snapshot.replicaRevisionCheckFirstExpression(txID))
+	batch.Queue(sql, args...)
+
+	// Closing the batch returns its connection to the pool, so it must run even
+	// if read panics.
+	br := srqf.batcher.SendBatch(ctx, batch)
+	defer func() {
+		if closeErr := br.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+
+	if _, err := br.Exec(); err != nil {
+		return err
+	}
+	return read(br)
 }
 
 func (srqf strictReaderQueryFuncs) rewriteError(err error) error {
@@ -120,6 +196,39 @@ func (s pgSnapshot) replicaRevisionGuardExpression() string {
 			`'replica missing revision (replica snapshot ' || pg_current_snapshot()::text || `+
 			`' does not contain revision %s)')::boolean END`,
 		s.replicaContainsRevisionPredicate(), s.String(),
+	)
+}
+
+// replicaRevisionCheckFirstExpression is the guard checkThenRead runs before
+// the read, for a revision whose own transaction is txID. It passes when
+// either:
+//
+//   - replicaContainsRevisionPredicate holds, or
+//   - the replica reports txID committed. Everything visible in the revision
+//     committed on the primary before txID did, so its commit record comes
+//     earlier in the WAL, and the replica replays the WAL in order. A standby
+//     reports txID "in progress" until it has removed it from its running
+//     transactions, so any snapshot taken afterwards sees the commit.
+//
+// The second condition keeps a caught-up standby serving the read while an
+// unrelated, older transaction is still open on the primary: that transaction
+// holds the replica's xmin back, so the first condition fails for every newer
+// revision. CASE evaluates its conditions in order, so pg_xact_status only runs
+// when the first condition fails. For a transaction the replica has not seen
+// yet, pg_xact_status raises "is in the future", which IsReplicationLagError
+// already maps to a fallback; for one too old to look up it returns NULL, but
+// then the first condition has passed.
+//
+// This must not run inside the reading statement: that statement's snapshot is
+// taken before pg_xact_status runs, so the replica could replay txID in between
+// and the read would miss it.
+func (s pgSnapshot) replicaRevisionCheckFirstExpression(txID uint64) string {
+	return fmt.Sprintf(
+		`CASE WHEN %s THEN true `+
+			`WHEN pg_xact_status('%d'::xid8) = 'committed' THEN true `+
+			`ELSE ('replica missing revision (replica snapshot ' || pg_current_snapshot()::text || `+
+			`' does not contain revision %s)')::boolean END`,
+		s.replicaContainsRevisionPredicate(), txID, s.String(),
 	)
 }
 
