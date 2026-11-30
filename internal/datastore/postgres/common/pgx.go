@@ -205,6 +205,37 @@ func (m *ComposedTracer) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data
 	}
 }
 
+// ComposedTracer must also be a pgx.BatchTracer: when a connection has no batch
+// tracer, pgx closes rows read from a batch by calling TraceQueryEnd without a
+// matching TraceQueryStart, and tracelog.TraceLog panics on that.
+var _ pgx.BatchTracer = &ComposedTracer{}
+
+func (m *ComposedTracer) TraceBatchStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceBatchStartData) context.Context {
+	for _, t := range m.Tracers {
+		if bt, ok := t.(pgx.BatchTracer); ok {
+			ctx = bt.TraceBatchStart(ctx, conn, data)
+		}
+	}
+
+	return ctx
+}
+
+func (m *ComposedTracer) TraceBatchQuery(ctx context.Context, conn *pgx.Conn, data pgx.TraceBatchQueryData) {
+	for _, t := range m.Tracers {
+		if bt, ok := t.(pgx.BatchTracer); ok {
+			bt.TraceBatchQuery(ctx, conn, data)
+		}
+	}
+}
+
+func (m *ComposedTracer) TraceBatchEnd(ctx context.Context, conn *pgx.Conn, data pgx.TraceBatchEndData) {
+	for _, t := range m.Tracers {
+		if bt, ok := t.(pgx.BatchTracer); ok {
+			bt.TraceBatchEnd(ctx, conn, data)
+		}
+	}
+}
+
 // DBFuncQuerier is satisfied by RetryPool and QuerierFuncs (which can wrap a pgxpool or transaction)
 type DBFuncQuerier interface {
 	ExecFunc(ctx context.Context, tagFunc func(ctx context.Context, tag pgconn.CommandTag, err error) error, sql string, arguments ...any) error
