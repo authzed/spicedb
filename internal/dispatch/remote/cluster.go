@@ -64,7 +64,8 @@ type ClusterDispatcherConfig struct {
 
 	// StrategyOverrides, if set, lets a request replace SecondaryDispatchExprs, for itself and
 	// every dispatch it causes, with the strategy override it carries (see package
-	// dispatchstrategy). If nil, overrides are ignored.
+	// dispatchstrategy). If nil, the dispatcher does not look for overrides: every request uses
+	// SecondaryDispatchExprs.
 	StrategyOverrides *StrategyOverrides
 }
 
@@ -141,16 +142,8 @@ func (cr *clusterDispatcher) mayUseSecondaries() bool {
 // goes to the primary only.
 func (cr *clusterDispatcher) dispatchPlanFor(ctx context.Context, reqKey string, req any) (dispatchPlan, bool) {
 	if cr.strategyOverrides != nil {
-		if override, ok := dispatchstrategy.FromContext(ctx); ok {
-			plan, err := cr.strategyOverrides.plan(reqKey, override)
-			if err == nil {
-				return plan, true
-			}
-
-			// The API validated the override, so this node's configuration differs from that
-			// of the node that received the request.
-			metricsFor(reqKey).expressionEvalFailures.Inc()
-			log.Ctx(ctx).Warn().Err(err).Str("override", override).Msg("invalid dispatch strategy override; using the configured dispatch expression")
+		if plan, ok := cr.overridePlan(ctx, reqKey); ok {
+			return plan, true
 		}
 	}
 
@@ -163,6 +156,25 @@ func (cr *clusterDispatcher) dispatchPlanFor(ctx context.Context, reqKey string,
 	if err != nil {
 		metricsFor(reqKey).expressionEvalFailures.Inc()
 		log.Ctx(ctx).Warn().Err(err).Msg("error when trying to evaluate the dispatch expression")
+		return dispatchPlan{}, false
+	}
+	return plan, true
+}
+
+// overridePlan returns the plan of the request's strategy override for reqKey. It returns false
+// if the request has no override, or if this node cannot resolve it. Overrides must be enabled.
+func (cr *clusterDispatcher) overridePlan(ctx context.Context, reqKey string) (dispatchPlan, bool) {
+	override, ok := dispatchstrategy.FromContext(ctx)
+	if !ok {
+		return dispatchPlan{}, false
+	}
+
+	plan, err := cr.strategyOverrides.plan(reqKey, override)
+	if err != nil {
+		// The API validated the override, so this node's configuration differs from that of
+		// the node that received the request.
+		metricsFor(reqKey).expressionEvalFailures.Inc()
+		log.Ctx(ctx).Warn().Err(err).Str("override", override).Msg("invalid dispatch strategy override; using the configured dispatch expression")
 		return dispatchPlan{}, false
 	}
 	return plan, true
