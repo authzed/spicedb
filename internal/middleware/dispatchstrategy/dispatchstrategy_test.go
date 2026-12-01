@@ -37,6 +37,32 @@ func incoming(values ...string) context.Context {
 	return metadata.NewIncomingContext(context.Background(), md)
 }
 
+// serverInterceptors runs a request through each server interceptor, with a handler that calls
+// called, and returns the error of the request.
+var serverInterceptors = map[string]func(ctx context.Context, method string, validator Validator, called func()) error{
+	"unary": func(ctx context.Context, method string, validator Validator, called func()) error {
+		_, err := UnaryServerInterceptor(validator)(ctx, nil, &grpc.UnaryServerInfo{FullMethod: method}, func(context.Context, any) (any, error) {
+			called()
+			return nil, nil
+		})
+		return err
+	},
+	"stream": func(ctx context.Context, method string, validator Validator, called func()) error {
+		return StreamServerInterceptor(validator)(nil, serverStream{ctx: ctx}, &grpc.StreamServerInfo{FullMethod: method}, func(any, grpc.ServerStream) error {
+			called()
+			return nil
+		})
+	},
+}
+
+// serverStream is a grpc.ServerStream of which only Context is used.
+type serverStream struct {
+	grpc.ServerStream
+	ctx context.Context
+}
+
+func (s serverStream) Context() context.Context { return s.ctx }
+
 func TestServerInterceptorValidation(t *testing.T) {
 	t.Parallel()
 
@@ -101,29 +127,30 @@ func TestServerInterceptorValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			var validator Validator
-			if tc.validator != nil {
-				validator = tc.validator
-			}
+			for interceptor, intercept := range serverInterceptors {
+				var validator Validator
+				var recording *recordingValidator
+				if tc.validator != nil {
+					recording = &recordingValidator{err: tc.validator.err}
+					validator = recording
+				}
 
-			called := false
-			_, err := UnaryServerInterceptor(validator)(tc.ctx, nil, &grpc.UnaryServerInfo{FullMethod: tc.method}, func(context.Context, any) (any, error) {
-				called = true
-				return nil, nil
-			})
+				called := false
+				err := intercept(tc.ctx, tc.method, validator, func() { called = true })
 
-			if tc.expectedError != "" {
-				require.Equal(t, codes.InvalidArgument, status.Code(err))
-				require.ErrorContains(t, err, tc.expectedError)
-				require.False(t, called)
-			} else {
-				require.NoError(t, err)
-				require.True(t, called)
-			}
+				if tc.expectedError != "" {
+					require.Equal(t, codes.InvalidArgument, status.Code(err), interceptor)
+					require.ErrorContains(t, err, tc.expectedError, interceptor)
+					require.False(t, called, interceptor)
+				} else {
+					require.NoError(t, err, interceptor)
+					require.True(t, called, interceptor)
+				}
 
-			if tc.expectedKinds != nil {
-				require.Equal(t, override, tc.validator.expr)
-				require.Equal(t, tc.expectedKinds, tc.validator.kinds)
+				if tc.expectedKinds != nil {
+					require.Equal(t, override, recording.expr, interceptor)
+					require.Equal(t, tc.expectedKinds, recording.kinds, interceptor)
+				}
 			}
 		})
 	}
@@ -143,5 +170,20 @@ func TestClientInterceptorForwardsOverride(t *testing.T) {
 
 	outgoing = nil
 	require.NoError(t, UnaryClientInterceptor()(context.Background(), "/dispatch", nil, nil, nil, invoker))
+	require.Empty(t, outgoing.Get(metadataKey))
+
+	streamer := func(ctx context.Context, _ *grpc.StreamDesc, _ *grpc.ClientConn, _ string, _ ...grpc.CallOption) (grpc.ClientStream, error) {
+		outgoing, _ = metadata.FromOutgoingContext(ctx)
+		return nil, nil
+	}
+
+	outgoing = nil
+	_, err := StreamClientInterceptor()(incoming(override), &grpc.StreamDesc{}, nil, "/dispatch", streamer)
+	require.NoError(t, err)
+	require.Equal(t, []string{override}, outgoing.Get(metadataKey))
+
+	outgoing = nil
+	_, err = StreamClientInterceptor()(context.Background(), &grpc.StreamDesc{}, nil, "/dispatch", streamer)
+	require.NoError(t, err)
 	require.Empty(t, outgoing.Get(metadataKey))
 }

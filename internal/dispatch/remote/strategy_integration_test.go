@@ -739,7 +739,7 @@ func TestStrategyOverride(t *testing.T) {
 		unconfigured   bool // no expression configured for the request kinds
 		allowOverrides bool
 		override       string // the request's override, if any
-		lookupSubjects bool   // dispatch a LookupSubjects rather than a check
+		kind           string // the dispatch made: see dispatchForOverride; a check if empty
 		expectedFrom   uint32 // the dispatch count of the participant that answers
 		// The strategy of the race, labeled by source, or empty if the dispatch is not raced.
 		expectedStrategy, expectedSource string
@@ -757,10 +757,39 @@ func TestStrategyOverride(t *testing.T) {
 			name:             "lookup subjects uses the override",
 			allowOverrides:   true,
 			override:         preferSecondary,
-			lookupSubjects:   true,
+			kind:             "lookupsubjects",
 			expectedFrom:     fromSecondary,
 			expectedStrategy: preferSecondaryFunction,
 			expectedSource:   "override",
+		},
+		{
+			name:             "lookup resources 2 uses the override",
+			allowOverrides:   true,
+			override:         preferSecondary,
+			kind:             "lookupresources2",
+			expectedFrom:     fromSecondary,
+			expectedStrategy: preferSecondaryFunction,
+			expectedSource:   "override",
+		},
+		{
+			name:             "lookup resources 3 uses the override",
+			allowOverrides:   true,
+			override:         preferSecondary,
+			kind:             "lookupresources3",
+			expectedFrom:     fromSecondary,
+			expectedStrategy: preferSecondaryFunction,
+			expectedSource:   "override",
+		},
+		{
+			// The continuation must run on the secondary that produced its cursor, so the
+			// override, which would send it to the primary, does not apply.
+			name:             "a continuation locked to a secondary ignores the override",
+			allowOverrides:   true,
+			override:         "prefer_primary()",
+			kind:             "lookupresources2-locked",
+			expectedFrom:     fromSecondary,
+			expectedStrategy: cursorLockedStrategyName,
+			expectedSource:   "config",
 		},
 		{
 			name:             "the configured expression applies without an override",
@@ -806,8 +835,11 @@ func TestStrategyOverride(t *testing.T) {
 			secondary := &fakeDispatchSvc{dispatchCount: fromSecondary, sleepTime: 50 * time.Millisecond}
 
 			rpc := "check"
-			if tc.lookupSubjects {
+			switch {
+			case tc.kind == "lookupsubjects":
 				rpc = "lookupsubjects"
+			case strings.HasPrefix(tc.kind, "lookupresources"):
+				rpc = "lookupresources"
 			}
 			d := newMultiSecondaryTestDispatcher(t, primary, map[string]*fakeDispatchSvc{"secondary": secondary}, rpc, "hedged(['secondary'])", time.Millisecond, 5*time.Millisecond,
 				func(config *ClusterDispatcherConfig) {
@@ -832,18 +864,7 @@ func TestStrategyOverride(t *testing.T) {
 			evalFailures := func() float64 { return testutil.ToFloat64(exprEvalErrorsCounter.WithLabelValues(rpc)) }
 			races, failures := strategyCount(), evalFailures()
 
-			var from uint32
-			if tc.lookupSubjects {
-				stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupSubjectsResponse](ctx)
-				require.NoError(t, d.DispatchLookupSubjects(testLSRequest(), stream))
-				from = stream.Results()[0].Metadata.DispatchCount
-			} else {
-				resp, err := d.DispatchCheck(ctx, testCheckRequest())
-				require.NoError(t, err)
-				from = resp.Metadata.DispatchCount
-			}
-
-			require.Equal(t, tc.expectedFrom, from)
+			require.Equal(t, tc.expectedFrom, dispatchForOverride(ctx, t, d, tc.kind))
 			if tc.expectedFrom == fromSecondary {
 				// prefer_secondary's deadline is far away, so the primary never starts.
 				require.Equal(t, uint32(0), primary.calls.Load())
@@ -859,5 +880,53 @@ func TestStrategyOverride(t *testing.T) {
 				require.InDelta(t, failures, evalFailures(), 0)
 			}
 		})
+	}
+}
+
+// dispatchForOverride makes a dispatch of the given kind, with ctx, and returns the dispatch
+// count of the participant that answered. The kinds are "check" (or empty), "lookupsubjects",
+// "lookupresources2", "lookupresources3", and "lookupresources2-locked": a lookupresources2
+// continuation whose cursor is locked to the secondary.
+func dispatchForOverride(ctx context.Context, t *testing.T, d dispatch.Dispatcher, kind string) uint32 {
+	t.Helper()
+
+	switch kind {
+	case "", "check":
+		resp, err := d.DispatchCheck(ctx, testCheckRequest())
+		require.NoError(t, err)
+		return resp.Metadata.DispatchCount
+
+	case "lookupsubjects":
+		stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupSubjectsResponse](ctx)
+		require.NoError(t, d.DispatchLookupSubjects(testLSRequest(), stream))
+		require.NotEmpty(t, stream.Results())
+		return stream.Results()[0].Metadata.DispatchCount
+
+	case "lookupresources2", "lookupresources2-locked":
+		var cursor []string
+		if kind == "lookupresources2-locked" {
+			cursor = []string{secondaryCursorPrefix + "secondary", "rest"}
+		}
+		stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupResources2Response](ctx)
+		require.NoError(t, d.DispatchLookupResources2(testLR2Request(cursor), stream))
+		require.NotEmpty(t, stream.Results())
+		return stream.Results()[0].Metadata.DispatchCount
+
+	case "lookupresources3":
+		stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupResources3Response](ctx)
+		require.NoError(t, d.DispatchLookupResources3(testLR3Request(), stream))
+		require.NotEmpty(t, stream.Results())
+		require.NotEmpty(t, stream.Results()[0].Items)
+
+		// The fake's resource IDs are "<dispatchCount>-<index>".
+		source, _, ok := strings.Cut(stream.Results()[0].Items[0].ResourceId, "-")
+		require.True(t, ok)
+		count, err := strconv.ParseUint(source, 10, 32)
+		require.NoError(t, err)
+		return uint32(count)
+
+	default:
+		require.FailNow(t, "unknown dispatch kind", kind)
+		return 0
 	}
 }
