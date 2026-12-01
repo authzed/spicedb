@@ -355,7 +355,11 @@ func NewDispatcher(options ...Option) (dispatch.Dispatcher, error) {
 			return nil, err
 		}
 
-		redispatch = singleflight.New(re, &keys.CanonicalKeyHandler{})
+		var singleflightOpts []singleflight.Option
+		if opts.strategyOverrides != nil {
+			singleflightOpts = append(singleflightOpts, singleflight.WithStrategyOverrides())
+		}
+		redispatch = singleflight.New(re, &keys.CanonicalKeyHandler{}, singleflightOpts...)
 	}
 
 	cachingRedispatch.SetDelegate(redispatch)

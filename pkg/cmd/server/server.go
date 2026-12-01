@@ -415,6 +415,15 @@ func (c *Config) complete(ctx context.Context) (*completedServerConfig, error) {
 		return nil, err
 	}
 
+	// Dispatches forward the strategy override of their request only where overrides are
+	// enabled, so that no dispatch pays for looking it up elsewhere.
+	dispatchUnaryInterceptors := []grpc.UnaryClientInterceptor{requestid.UnaryClientInterceptor()}
+	dispatchStreamInterceptors := []grpc.StreamClientInterceptor{requestid.StreamClientInterceptor()}
+	if strategyOverrides != nil {
+		dispatchUnaryInterceptors = append(dispatchUnaryInterceptors, dispatchstrategy.UnaryClientInterceptor())
+		dispatchStreamInterceptors = append(dispatchStreamInterceptors, dispatchstrategy.StreamClientInterceptor())
+	}
+
 	dispatcher := c.Dispatcher
 	if dispatcher == nil {
 		cc, err := CompleteCache[keys.DispatchCacheKey, any](c.OTel.PrometheusRegistry, c.DispatchCacheConfig.WithRevisionParameters(
@@ -463,14 +472,8 @@ func (c *Config) complete(ctx context.Context) (*completedServerConfig, error) {
 			combineddispatch.GrpcDialOpts(
 				grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 				grpc.WithDefaultServiceConfig(hashringConfigJSON),
-				grpc.WithChainUnaryInterceptor(
-					requestid.UnaryClientInterceptor(),
-					dispatchstrategy.UnaryClientInterceptor(),
-				),
-				grpc.WithChainStreamInterceptor(
-					requestid.StreamClientInterceptor(),
-					dispatchstrategy.StreamClientInterceptor(),
-				),
+				grpc.WithChainUnaryInterceptor(dispatchUnaryInterceptors...),
+				grpc.WithChainStreamInterceptor(dispatchStreamInterceptors...),
 			),
 			combineddispatch.Metrics(dispatch.MetricsOptions{PrometheusSubsystem: c.DispatchClientMetricsPrefix, PrometheusRegistry: prometheusRegistry}),
 			combineddispatch.Cache(cc),

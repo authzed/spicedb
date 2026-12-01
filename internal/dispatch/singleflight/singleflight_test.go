@@ -211,11 +211,8 @@ func TestSingleFlightDispatcherDoesNotShareDebugChecks(t *testing.T) {
 	}
 }
 
-func TestSingleFlightDispatcherDoesNotShareAcrossStrategyOverrides(t *testing.T) {
+func TestSingleFlightDispatcherStrategyOverrides(t *testing.T) {
 	const override = "prefer_secondary(['tiger'], duration('50ms'))"
-
-	delegate := &overrideRecordingDispatcher{delay: 100 * time.Millisecond}
-	disp := New(delegate, &keys.DirectKeyHandler{})
 
 	req := &v1.DispatchCheckRequest{
 		ResourceRelation: tuple.RR("document", "view").ToCoreRR(),
@@ -227,23 +224,52 @@ func TestSingleFlightDispatcherDoesNotShareAcrossStrategyOverrides(t *testing.T)
 			SchemaHash:     []byte(datalayer.NoSchemaHashForTesting),
 		},
 	}
-
 	withOverride := metadata.NewIncomingContext(t.Context(), metadata.Pairs(string(requestmeta.RequestDispatchStrategyKey), override))
 
-	// Identical checks: two carry the same override, one carries none. The flight runs with
-	// the context of its first caller, and the dispatches it makes read the override from it,
-	// so the check without an override must not join a flight with one, nor the other way
-	// around.
-	var wg sync.WaitGroup
-	for _, ctx := range []context.Context{withOverride, t.Context(), withOverride} {
-		wg.Go(func() {
-			_, err := disp.DispatchCheck(ctx, req.CloneVT())
-			assert.NoError(t, err)
+	for _, tc := range []struct {
+		name               string
+		opts               []Option
+		expectedDispatches int
+		// The overrides the delegate's dispatches run with, if they are known.
+		expectedOverrides []string
+	}{
+		{
+			// The flight runs with the context of its first caller, and the dispatches it
+			// makes read the override from it, so the check without an override must not join
+			// a flight with one, nor the other way around.
+			name:               "with overrides, only dispatches with the same override share a flight",
+			opts:               []Option{WithStrategyOverrides()},
+			expectedDispatches: 2,
+			expectedOverrides:  []string{override, ""},
+		},
+		{
+			// Overrides are disabled, so no dispatch looks up its override, and the flight
+			// runs with that of whichever check leads it.
+			name:               "without overrides, all identical dispatches share a flight",
+			expectedDispatches: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			delegate := &overrideRecordingDispatcher{delay: 100 * time.Millisecond}
+			disp := New(delegate, &keys.DirectKeyHandler{}, tc.opts...)
+
+			// Identical checks: two carry the same override, one carries none.
+			var wg sync.WaitGroup
+			for _, ctx := range []context.Context{withOverride, t.Context(), withOverride} {
+				wg.Go(func() {
+					_, err := disp.DispatchCheck(ctx, req.CloneVT())
+					assert.NoError(t, err)
+				})
+			}
+			wg.Wait()
+
+			seen := delegate.overrides()
+			require.Len(t, seen, tc.expectedDispatches)
+			if tc.expectedOverrides != nil {
+				require.ElementsMatch(t, tc.expectedOverrides, seen)
+			}
 		})
 	}
-	wg.Wait()
-
-	require.ElementsMatch(t, []string{override, ""}, delegate.overrides())
 }
 
 // this test makes sure that bloom filter information is carried from dispatcher to dispatcher

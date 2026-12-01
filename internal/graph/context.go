@@ -44,17 +44,22 @@ var requestHeaders = []string{
 // target, and returns the updated target.
 func withRequestHeaders(source, target context.Context) context.Context {
 	sourceMD, _ := metadata.FromIncomingContext(source)
-	targetMD, _ := metadata.FromIncomingContext(target)
-	targetMD = targetMD.Copy()
 
-	copied := false
+	var targetMD metadata.MD
 	for _, key := range requestHeaders {
-		if values := sourceMD.Get(key); len(values) > 0 {
-			targetMD.Set(key, values[0])
-			copied = true
+		values := sourceMD.Get(key)
+		if len(values) == 0 {
+			continue
 		}
+		if targetMD == nil {
+			targetMD, _ = metadata.FromIncomingContext(target)
+			if targetMD == nil {
+				targetMD = metadata.New(nil)
+			}
+		}
+		targetMD.Set(key, values[0])
 	}
-	if !copied {
+	if targetMD == nil {
 		return target
 	}
 	return metadata.NewIncomingContext(target, targetMD)

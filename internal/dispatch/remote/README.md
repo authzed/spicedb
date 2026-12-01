@@ -143,16 +143,18 @@ An override is an expression like the configured ones, except that it cannot ref
 request kind, computed once and cached ([override.go](override.go)).
 
 The API validates the override before running the request
-([`internal/middleware/dispatchstrategy`](../../../internal/middleware/dispatchstrategy)). It must parse and
-evaluate for every request kind the API method dispatches (LookupResources dispatches
+([`internal/middleware/dispatchstrategy`](../../middleware/dispatchstrategy)). It must
+parse and evaluate for every request kind the API method dispatches (LookupResources dispatches
 `lookupresources` and `check`), name only configured secondaries, and be at most 4096 bytes long.
 Otherwise, or when overrides are disabled, or when the method dispatches nothing that supports
-secondaries or is served by the query plan engine (`--experimental-query-plan`), which dispatches
-to the primary only, the request fails with `InvalidArgument`. The override then travels with the request as gRPC metadata: dispatch
-clients forward it to the nodes they dispatch to, and `branchContext` keeps it in the contexts it
-detaches. Every node that dispatches applies it, so the whole request uses it. A node that cannot
-resolve an override it receives, such as one configured with different secondaries, uses its
-configured expression and counts the failure in `remote_dispatch_expr_eval_errors_total`.
+secondaries or is served by the query plan engine (`--experimental-query-plan`), which dispatches to
+the primary only, the request fails with `InvalidArgument`. The override then travels with the
+request as gRPC metadata: dispatch clients forward it to the nodes they dispatch to, and
+`branchContext` keeps it in the contexts it detaches. Every node that dispatches applies it, so the
+whole request uses it. A node with overrides disabled neither applies nor forwards it, so that its
+dispatches do not pay for looking it up. A node that cannot resolve an override it receives, such as
+one configured with different secondaries, uses its configured expression and counts the failure in
+`remote_dispatch_expr_eval_errors_total`.
 
 An override changes only how a dispatch is raced, so:
 
