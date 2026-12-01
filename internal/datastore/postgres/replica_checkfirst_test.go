@@ -31,8 +31,7 @@ func TestCheckFirstGuardOnStandby(t *testing.T) {
 	require.NoError(t, err)
 	cluster.waitForReplicaCaughtUp(ctx, t)
 
-	replica, err := pgx.Connect(ctx, cluster.replicaURI)
-	require.NoError(t, err)
+	replica := connectReplicaLikeDatastore(ctx, t, cluster.replicaURI)
 	defer replica.Close(ctx)
 
 	// begin starts a write that records its xid and statement snapshot, as
@@ -151,6 +150,19 @@ func runCheckFirstGuardedSelect(ctx context.Context, conn *pgx.Conn, rev postgre
 	return found, err
 }
 
+// connectReplicaLikeDatastore connects to the replica the way the datastore
+// configures its read pool: pgx's exec query mode unless the URI overrides it,
+// so no statement is prepared and cached between reads.
+func connectReplicaLikeDatastore(ctx context.Context, tb testing.TB, uri string) *pgx.Conn {
+	tb.Helper()
+	config, err := pgx.ParseConfig(uri)
+	require.NoError(tb, err)
+	pgxcommon.ConfigureDefaultQueryExecMode(config)
+	conn, err := pgx.ConnectConfig(ctx, config)
+	require.NoError(tb, err)
+	return conn
+}
+
 // BenchmarkStrictReadGuardPaths compares one guarded read through the inline
 // guard (wrapped SELECT plus trailing DO block) with the same read through
 // checkThenRead, against a caught-up standby. "older transaction open" keeps an
@@ -180,8 +192,7 @@ func BenchmarkStrictReadGuardPaths(b *testing.B) {
 		}
 	}
 
-	replica, err := pgx.Connect(ctx, cluster.replicaURI)
-	require.NoError(b, err)
+	replica := connectReplicaLikeDatastore(ctx, b, cluster.replicaURI)
 	defer replica.Close(ctx)
 
 	read := func(b *testing.B, rev postgresRevision, run func(context.Context, *pgx.Conn, postgresRevision, string) ([]string, error)) {
