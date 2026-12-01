@@ -3,9 +3,9 @@ package server
 
 import (
 	dispatch "github.com/authzed/spicedb/internal/dispatch"
+	dispatchstrategy "github.com/authzed/spicedb/internal/middleware/dispatchstrategy"
 	memoryprotection "github.com/authzed/spicedb/internal/middleware/memoryprotection"
 	consistency "github.com/authzed/spicedb/pkg/middleware/consistency"
-	dispatchstrategy "github.com/authzed/spicedb/pkg/middleware/dispatchstrategy"
 	defaults "github.com/creasty/defaults"
 	auth "github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/auth"
 	zerolog "github.com/rs/zerolog"

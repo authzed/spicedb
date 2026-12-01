@@ -145,17 +145,3 @@ func TestClientInterceptorForwardsOverride(t *testing.T) {
 	require.NoError(t, UnaryClientInterceptor()(context.Background(), "/dispatch", nil, nil, nil, invoker))
 	require.Empty(t, outgoing.Get(metadataKey))
 }
-
-func TestPropagateIfExists(t *testing.T) {
-	t.Parallel()
-
-	target := metadata.NewIncomingContext(context.Background(), metadata.Pairs("x-request-id", "abc"))
-	propagated := PropagateIfExists(incoming(override), target)
-
-	expr, ok := FromContext(propagated)
-	require.True(t, ok)
-	require.Equal(t, override, expr)
-	require.Equal(t, []string{"abc"}, metadata.ValueFromIncomingContext(propagated, "x-request-id"))
-
-	require.Equal(t, target, PropagateIfExists(context.Background(), target))
-}

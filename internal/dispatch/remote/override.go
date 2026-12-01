@@ -1,21 +1,25 @@
 package remote
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"sync"
 
 	"github.com/authzed/cel-go/cel"
 
+	"github.com/authzed/spicedb/internal/middleware/dispatchstrategy"
 	"github.com/authzed/spicedb/pkg/dispatch/secondary"
-	"github.com/authzed/spicedb/pkg/middleware/dispatchstrategy"
 )
 
 // maxCachedOverrides bounds the plans StrategyOverrides keeps. Overrides come from clients, so
-// the number of distinct ones is not bounded by the configuration; past the bound, plans are
-// still resolved, only not kept.
+// the number of distinct ones is not bounded by the configuration: a full cache evicts a plan
+// at random to make room for a new one, so that the first overrides seen cannot fill it for good.
 const maxCachedOverrides = 1024
+
+// maxOverrideLength bounds, in bytes, the overrides StrategyOverrides accepts. Together with
+// maxCachedOverrides it bounds the memory of the cache; it also bounds the header every dispatch
+// of the request carries.
+const maxOverrideLength = 4096
 
 // StrategyOverrides resolves the strategy overrides requests carry: secondary dispatch
 // expressions that replace the configured ones for a request and every dispatch it causes (see
@@ -44,11 +48,7 @@ var _ dispatchstrategy.Validator = (*StrategyOverrides)(nil)
 // functions adds strategy functions registered by a program that embeds SpiceDB to the built-in
 // ones, as for ParseDispatchExpression.
 func NewStrategyOverrides(secondaries []string, functions ...secondary.Function) (*StrategyOverrides, error) {
-	if len(secondaries) == 0 {
-		return nil, errors.New("strategy overrides require at least one secondary dispatcher")
-	}
-
-	env, strategies, err := newDispatchEnv(functions, false)
+	env, strategies, err := newDispatchEnv(functions)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func NewStrategyOverrides(secondaries []string, functions ...secondary.Function)
 	return &StrategyOverrides{
 		env:         env,
 		strategies:  strategies,
-		secondaries: slices.Clone(secondaries),
+		secondaries: secondaries,
 		plans:       make(map[overrideKey]dispatchPlan),
 	}, nil
 }
@@ -74,6 +74,10 @@ func (o *StrategyOverrides) Validate(expr string, requestKinds ...string) error 
 
 // plan returns the plan of the override expr for dispatches of a request kind.
 func (o *StrategyOverrides) plan(requestKind, expr string) (dispatchPlan, error) {
+	if len(expr) > maxOverrideLength {
+		return dispatchPlan{}, fmt.Errorf("the override is longer than %d bytes", maxOverrideLength)
+	}
+
 	key := overrideKey{requestKind: requestKind, expr: expr}
 
 	o.mu.RLock()
@@ -83,15 +87,22 @@ func (o *StrategyOverrides) plan(requestKind, expr string) (dispatchPlan, error)
 		return plan, nil
 	}
 
+	// Failures are not cached: the API rejects overrides that fail on the node that serves the
+	// request, so only nodes configured differently from it fail on overrides they are forwarded.
 	plan, err := o.resolve(requestKind, expr)
 	if err != nil {
 		return dispatchPlan{}, err
 	}
 
 	o.mu.Lock()
-	if len(o.plans) < maxCachedOverrides {
-		o.plans[key] = plan
+	if _, ok := o.plans[key]; !ok && len(o.plans) >= maxCachedOverrides {
+		// Map iteration starts at a random entry.
+		for evicted := range o.plans {
+			delete(o.plans, evicted)
+			break
+		}
 	}
+	o.plans[key] = plan
 	o.mu.Unlock()
 	return plan, nil
 }

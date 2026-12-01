@@ -4,11 +4,12 @@ import (
 	"context"
 
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/grpc/metadata"
+
+	"github.com/authzed/authzed-go/pkg/requestmeta"
 
 	log "github.com/authzed/spicedb/internal/logging"
 	"github.com/authzed/spicedb/pkg/datalayer"
-	"github.com/authzed/spicedb/pkg/middleware/dispatchstrategy"
-	"github.com/authzed/spicedb/pkg/middleware/requestid"
 )
 
 // branchContext returns a context disconnected from the parent context, but populated with the datastore.
@@ -28,8 +29,33 @@ func branchContext(ctx context.Context) (context.Context, func(cancelErr error))
 		detachedContext = loggerFromContext.WithContext(detachedContext)
 	}
 
-	detachedContext = requestid.PropagateIfExists(ctx, detachedContext)
-	detachedContext = dispatchstrategy.PropagateIfExists(ctx, detachedContext)
+	detachedContext = withRequestHeaders(ctx, detachedContext)
 
 	return context.WithCancelCause(detachedContext)
+}
+
+// requestHeaders are the headers of a request that the dispatches it causes must carry.
+var requestHeaders = []string{
+	string(requestmeta.RequestIDKey),
+	string(requestmeta.RequestDispatchStrategyKey),
+}
+
+// withRequestHeaders copies the requestHeaders in the incoming metadata of source to that of
+// target, and returns the updated target.
+func withRequestHeaders(source, target context.Context) context.Context {
+	sourceMD, _ := metadata.FromIncomingContext(source)
+	targetMD, _ := metadata.FromIncomingContext(target)
+	targetMD = targetMD.Copy()
+
+	copied := false
+	for _, key := range requestHeaders {
+		if values := sourceMD.Get(key); len(values) > 0 {
+			targetMD.Set(key, values[0])
+			copied = true
+		}
+	}
+	if !copied {
+		return target
+	}
+	return metadata.NewIncomingContext(target, targetMD)
 }

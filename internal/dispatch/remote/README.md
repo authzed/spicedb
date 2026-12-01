@@ -143,11 +143,12 @@ An override is an expression like the configured ones, except that it cannot ref
 request kind, computed once and cached ([override.go](override.go)).
 
 The API validates the override before running the request
-([`pkg/middleware/dispatchstrategy`](../../../pkg/middleware/dispatchstrategy)). It must parse and
+([`internal/middleware/dispatchstrategy`](../../../internal/middleware/dispatchstrategy)). It must parse and
 evaluate for every request kind the API method dispatches (LookupResources dispatches
-`lookupresources` and `check`), and name only configured secondaries. Otherwise, or when overrides
-are disabled, or when the method dispatches nothing that supports secondaries, the request fails
-with `InvalidArgument`. The override then travels with the request as gRPC metadata: dispatch
+`lookupresources` and `check`), name only configured secondaries, and be at most 4096 bytes long.
+Otherwise, or when overrides are disabled, or when the method dispatches nothing that supports
+secondaries or is served by the query plan engine (`--experimental-query-plan`), which dispatches
+to the primary only, the request fails with `InvalidArgument`. The override then travels with the request as gRPC metadata: dispatch
 clients forward it to the nodes they dispatch to, and `branchContext` keeps it in the contexts it
 detaches. Every node that dispatches applies it, so the whole request uses it. A node that cannot
 resolve an override it receives, such as one configured with different secondaries, uses its
@@ -155,11 +156,15 @@ configured expression and counts the failure in `remote_dispatch_expr_eval_error
 
 An override changes only how a dispatch is raced, so:
 
-- a dispatch answered from the dispatch cache, or merged with a concurrent identical one, never
-  reaches the race;
+- a dispatch answered from the dispatch cache never reaches the race. Concurrent identical
+  dispatches are merged only if they carry the same override, so one request never runs with
+  another's;
 - a continuation locked to the secondary that produced its cursor ignores the override;
 - with `prefer_secondary`, each node the primary handles waits again for its own secondaries, so
-  a deep request may wait up to the deadline once per level. Keep override deadlines short.
+  a deep request may wait up to the deadline once per level. Keep override deadlines short;
+- races record secondary latencies and errors per request kind, whatever their strategy, and
+  `hedged` derives its delay from them. Traffic an override sends to secondaries therefore also
+  changes the hedging delay of configured strategies.
 
 ## Metrics
 

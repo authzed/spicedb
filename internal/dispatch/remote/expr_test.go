@@ -2,6 +2,7 @@ package remote
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,8 +10,8 @@ import (
 
 	authzedv1 "github.com/authzed/authzed-go/proto/authzed/api/v1"
 
+	"github.com/authzed/spicedb/internal/middleware/dispatchstrategy"
 	"github.com/authzed/spicedb/pkg/dispatch/secondary"
-	"github.com/authzed/spicedb/pkg/middleware/dispatchstrategy"
 	corev1 "github.com/authzed/spicedb/pkg/proto/core/v1"
 	dispatchv1 "github.com/authzed/spicedb/pkg/proto/dispatch/v1"
 )
@@ -462,12 +463,7 @@ func TestStrategyOverrides(t *testing.T) {
 			expectedError: "unknown secondary dispatcher `nope`",
 		},
 		{
-			name:          "literal non-positive duration",
-			expr:          "prefer_secondary(['tiger'], duration('0s'))",
-			kinds:         []string{"check"},
-			expectedError: "must be positive",
-		},
-		{
+			// Validation evaluates the override, so it catches errors compilation cannot.
 			name:          "computed non-positive duration",
 			expr:          "prefer_secondary(['tiger'], duration('1s') - duration('1s'))",
 			kinds:         []string{"check"},
@@ -509,22 +505,34 @@ func TestStrategyOverrides(t *testing.T) {
 	}
 }
 
-func TestStrategyOverridesRequireSecondaries(t *testing.T) {
-	_, err := NewStrategyOverrides(nil)
-	require.ErrorContains(t, err, "at least one secondary")
-}
-
-func TestStrategyOverridesCacheIsBounded(t *testing.T) {
+func TestStrategyOverridesCacheEvicts(t *testing.T) {
 	overrides, err := NewStrategyOverrides([]string{"tiger"})
 	require.NoError(t, err)
 
-	for i := range maxCachedOverrides + 10 {
-		expr := fmt.Sprintf("hedged(['tiger'], duration('%dms'))", i+1)
-		plan, err := overrides.plan("check", expr)
+	var newest overrideKey
+	for i := range maxCachedOverrides + 1 {
+		newest = overrideKey{requestKind: "check", expr: fmt.Sprintf("hedged(['tiger'], duration('%dms'))", i+1)}
+		plan, err := overrides.plan(newest.requestKind, newest.expr)
 		require.NoError(t, err)
 		require.Equal(t, hedgedStrategy{maxDelay: time.Duration(i+1) * time.Millisecond}, plan.strategy)
 	}
+
+	// Clients choose the overrides, so a full cache must make room for new ones rather than
+	// keep the first ones it saw for good.
 	require.Len(t, overrides.plans, maxCachedOverrides)
+	_, cached := overrides.plans[newest]
+	require.True(t, cached, "the newest override was not cached")
+}
+
+func TestStrategyOverridesRejectLongExpressions(t *testing.T) {
+	overrides, err := NewStrategyOverrides([]string{"tiger"})
+	require.NoError(t, err)
+
+	const expr = "['tiger']"
+	padded := func(length int) string { return expr + strings.Repeat(" ", length-len(expr)) }
+
+	require.NoError(t, overrides.Validate(padded(maxOverrideLength), "check"))
+	require.ErrorContains(t, overrides.Validate(padded(maxOverrideLength+1), "check"), "longer than")
 }
 
 func TestOverrideRequestKindsSupportSecondaries(t *testing.T) {

@@ -217,17 +217,15 @@ func toStringSlice(v ref.Val) ([]string, error) {
 }
 
 // newDispatchEnv returns the CEL environment of dispatch expressions, with the built-in strategy
-// functions and the given registered ones, and the descriptors of all of them. The `request`
-// variable is declared only if withRequest is set: strategy overrides cannot reference it. A registered
+// functions, the given registered ones and opts, and the descriptors of all of them. A registered
 // function is rejected unless it has a Strategy, its name is not already a function (a built-in
 // strategy, a CEL function such as duration, or another registered one), and it can be called
 // by that name: CEL reserved words and names that are not identifiers cannot be.
-func newDispatchEnv(functions []secondary.Function, withRequest bool) (*cel.Env, []strategyDescriptor, error) {
-	opts := append(strategyFunctions(registeredStrategies), cel.OptionalTypes(cel.OptionalTypesVersion(0)))
-	if withRequest {
-		opts = append(opts, cel.Variable("request", cel.DynType))
-	}
-	env, err := cel.NewEnv(opts...)
+func newDispatchEnv(functions []secondary.Function, opts ...cel.EnvOption) (*cel.Env, []strategyDescriptor, error) {
+	env, err := cel.NewEnv(slices.Concat(strategyFunctions(registeredStrategies),
+		[]cel.EnvOption{cel.OptionalTypes(cel.OptionalTypesVersion(0))},
+		opts,
+	)...)
 	if err != nil || len(functions) == 0 {
 		return env, registeredStrategies, err
 	}
@@ -272,7 +270,7 @@ func ParseDispatchExpression(methodName string, exprString string, functions ...
 		return nil, errors.New("unable to initialize dispatch expression type registry")
 	}
 
-	celEnv, strategies, err := newDispatchEnv(functions, true)
+	celEnv, strategies, err := newDispatchEnv(functions, cel.Variable("request", cel.DynType))
 	if err != nil {
 		return nil, err
 	}

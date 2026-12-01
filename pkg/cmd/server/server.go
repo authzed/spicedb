@@ -37,6 +37,7 @@ import (
 	"github.com/authzed/spicedb/internal/gateway"
 	"github.com/authzed/spicedb/internal/grpchelpers"
 	log "github.com/authzed/spicedb/internal/logging"
+	"github.com/authzed/spicedb/internal/middleware/dispatchstrategy"
 	"github.com/authzed/spicedb/internal/middleware/memoryprotection"
 	"github.com/authzed/spicedb/internal/services"
 	dispatchSvc "github.com/authzed/spicedb/internal/services/dispatch"
@@ -50,7 +51,6 @@ import (
 	"github.com/authzed/spicedb/pkg/datastore"
 	"github.com/authzed/spicedb/pkg/dispatch/secondary"
 	"github.com/authzed/spicedb/pkg/middleware/consistency"
-	"github.com/authzed/spicedb/pkg/middleware/dispatchstrategy"
 	"github.com/authzed/spicedb/pkg/middleware/requestid"
 	"github.com/authzed/spicedb/pkg/query"
 	"github.com/authzed/spicedb/pkg/query/signals"
@@ -247,9 +247,6 @@ func (c *Config) builtCachePercentTotal() uint64 {
 	return enabledCachePercentTotal(configs...)
 }
 
-// Complete validates the config and fills out defaults.
-// if there is no error, a completedServerConfig (with limited options for
-// mutation) is returned.
 // dispatchStrategyOverrides returns the strategy overrides of the dispatcher, or nil if they are
 // disabled.
 func (c *Config) dispatchStrategyOverrides() (*remote.StrategyOverrides, error) {
@@ -264,13 +261,16 @@ func (c *Config) dispatchStrategyOverrides() (*remote.StrategyOverrides, error) 
 		return nil, errors.New("dispatch strategy overrides require a dispatch upstream and secondary dispatch upstreams")
 	}
 
-	overrides, err := remote.NewStrategyOverrides(slices.Sorted(maps.Keys(c.DispatchSecondaryUpstreamAddrs)), c.DispatchSecondaryStrategies...)
+	overrides, err := remote.NewStrategyOverrides(slices.Collect(maps.Keys(c.DispatchSecondaryUpstreamAddrs)), c.DispatchSecondaryStrategies...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to configure dispatch strategy overrides: %w", err)
 	}
 	return overrides, nil
 }
 
+// Complete validates the config and fills out defaults.
+// if there is no error, a completedServerConfig (with limited options for
+// mutation) is returned.
 func (c *Config) Complete(ctx context.Context) (RunnableServer, error) {
 	return c.complete(ctx)
 }
@@ -573,6 +573,8 @@ func (c *Config) complete(ctx context.Context) (*completedServerConfig, error) {
 		MismatchingZedTokenOption: mismatchZedTokenOption,
 		MemoryUsageProvider:       memoryUsageProvider,
 	}
+	// A nil *StrategyOverrides in the interface would not be a nil Validator, and would enable
+	// overrides in the middleware.
 	if strategyOverrides != nil {
 		opts.DispatchStrategyOverrides = strategyOverrides
 	}

@@ -182,7 +182,7 @@ func newStrategyTestDispatcher(t *testing.T, primary, secondary *fakeDispatchSvc
 
 // newMultiSecondaryTestDispatcher creates a dispatcher with the named secondaries and the given
 // dispatch expression for method.
-func newMultiSecondaryTestDispatcher(t *testing.T, primary *fakeDispatchSvc, secondaries map[string]*fakeDispatchSvc, method, expr string, startingDelay, maxPrimaryDelay time.Duration) dispatch.Dispatcher {
+func newMultiSecondaryTestDispatcher(t *testing.T, primary *fakeDispatchSvc, secondaries map[string]*fakeDispatchSvc, method, expr string, startingDelay, maxPrimaryDelay time.Duration, configure ...func(*ClusterDispatcherConfig)) dispatch.Dispatcher {
 	t.Helper()
 
 	conn := connectionForDispatching(t, primary)
@@ -198,13 +198,18 @@ func newMultiSecondaryTestDispatcher(t *testing.T, primary *fakeDispatchSvc, sec
 	parsed, err := ParseDispatchExpression(method, expr)
 	require.NoError(t, err)
 
-	d, err := NewClusterDispatcher(v1.NewDispatchServiceClient(conn), conn, ClusterDispatcherConfig{
+	config := ClusterDispatcherConfig{
 		KeyHandler:                  &keys.DirectKeyHandler{},
 		DispatchOverallTimeout:      30 * time.Second,
 		SecondaryDispatch:           secondaryDispatch,
 		SecondaryDispatchExprs:      map[string]*DispatchExpr{method: parsed},
 		StartingPrimaryHedgingDelay: startingDelay,
-	})
+	}
+	for _, fn := range configure {
+		fn(&config)
+	}
+
+	d, err := NewClusterDispatcher(v1.NewDispatchServiceClient(conn), conn, config)
 	require.NoError(t, err)
 	return d
 }
@@ -719,43 +724,6 @@ func TestPreferPrimaryDispatchesToPrimaryOnly(t *testing.T) {
 	}
 }
 
-// newOverrideTestDispatcher creates a dispatcher with one secondary, named "secondary", the given
-// configured expressions, and strategy overrides if allowOverrides is set. The primary's
-// starting delay is 1ms.
-func newOverrideTestDispatcher(t *testing.T, primary, secondary *fakeDispatchSvc, exprs map[string]string, allowOverrides bool) dispatch.Dispatcher {
-	t.Helper()
-
-	conn := connectionForDispatching(t, primary)
-	parsed := make(map[string]*DispatchExpr, len(exprs))
-	for method, expr := range exprs {
-		p, err := ParseDispatchExpression(method, expr)
-		require.NoError(t, err)
-		parsed[method] = p
-	}
-
-	var overrides *StrategyOverrides
-	if allowOverrides {
-		var err error
-		overrides, err = NewStrategyOverrides([]string{"secondary"})
-		require.NoError(t, err)
-	}
-
-	d, err := NewClusterDispatcher(v1.NewDispatchServiceClient(conn), conn, ClusterDispatcherConfig{
-		KeyHandler:             &keys.DirectKeyHandler{},
-		DispatchOverallTimeout: 30 * time.Second,
-		SecondaryDispatch: map[string]SecondaryDispatch{"secondary": {
-			Name:                       "secondary",
-			Client:                     v1.NewDispatchServiceClient(connectionForDispatching(t, secondary)),
-			MaximumPrimaryHedgingDelay: 5 * time.Millisecond,
-		}},
-		SecondaryDispatchExprs:      parsed,
-		StartingPrimaryHedgingDelay: time.Millisecond,
-		StrategyOverrides:           overrides,
-	})
-	require.NoError(t, err)
-	return d
-}
-
 // withStrategyOverride returns ctx as if it served a request carrying the strategy override expr.
 func withStrategyOverride(ctx context.Context, expr string) context.Context {
 	return metadata.NewIncomingContext(ctx, metadata.Pairs(string(requestmeta.RequestDispatchStrategyKey), expr))
@@ -765,77 +733,131 @@ func TestStrategyOverride(t *testing.T) {
 	// The secondary is slower than the primary: under the configured hedged expression the
 	// primary answers, under a prefer_secondary override the secondary does.
 	const preferSecondary = "prefer_secondary(['secondary'], duration('10s'))"
-	configured := map[string]string{"check": "hedged(['secondary'])", "lookupsubjects": "hedged(['secondary'])"}
 
-	t.Run("check uses the override", func(t *testing.T) {
-		primary := &fakeDispatchSvc{dispatchCount: fromPrimary}
-		secondary := &fakeDispatchSvc{dispatchCount: fromSecondary, sleepTime: 50 * time.Millisecond}
-		d := newOverrideTestDispatcher(t, primary, secondary, configured, true)
+	for _, tc := range []struct {
+		name           string
+		unconfigured   bool // no expression configured for the request kinds
+		allowOverrides bool
+		override       string // the request's override, if any
+		lookupSubjects bool   // dispatch a LookupSubjects rather than a check
+		expectedFrom   uint32 // the dispatch count of the participant that answers
+		// The strategy of the race, labeled by source, or empty if the dispatch is not raced.
+		expectedStrategy, expectedSource string
+		expectedEvalFailure              bool
+	}{
+		{
+			name:             "check uses the override",
+			allowOverrides:   true,
+			override:         preferSecondary,
+			expectedFrom:     fromSecondary,
+			expectedStrategy: preferSecondaryFunction,
+			expectedSource:   "override",
+		},
+		{
+			name:             "lookup subjects uses the override",
+			allowOverrides:   true,
+			override:         preferSecondary,
+			lookupSubjects:   true,
+			expectedFrom:     fromSecondary,
+			expectedStrategy: preferSecondaryFunction,
+			expectedSource:   "override",
+		},
+		{
+			name:             "the configured expression applies without an override",
+			allowOverrides:   true,
+			expectedFrom:     fromPrimary,
+			expectedStrategy: hedgedFunction,
+			expectedSource:   "config",
+		},
+		{
+			name:             "the override applies without a configured expression",
+			unconfigured:     true,
+			allowOverrides:   true,
+			override:         preferSecondary,
+			expectedFrom:     fromSecondary,
+			expectedStrategy: preferSecondaryFunction,
+			expectedSource:   "override",
+		},
+		{
+			name:           "the primary answers alone without an override or a configured expression",
+			unconfigured:   true,
+			allowOverrides: true,
+			expectedFrom:   fromPrimary,
+		},
+		{
+			name:             "the override is ignored when overrides are disabled",
+			override:         preferSecondary,
+			expectedFrom:     fromPrimary,
+			expectedStrategy: hedgedFunction,
+			expectedSource:   "config",
+		},
+		{
+			name:                "an override this node cannot resolve falls back to the configured expression",
+			allowOverrides:      true,
+			override:            "prefer_secondary(['unknown'], duration('10s'))",
+			expectedFrom:        fromPrimary,
+			expectedStrategy:    hedgedFunction,
+			expectedSource:      "config",
+			expectedEvalFailure: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			primary := &fakeDispatchSvc{dispatchCount: fromPrimary}
+			secondary := &fakeDispatchSvc{dispatchCount: fromSecondary, sleepTime: 50 * time.Millisecond}
 
-		overridden := testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("check", preferSecondaryFunction, "override"))
+			rpc := "check"
+			if tc.lookupSubjects {
+				rpc = "lookupsubjects"
+			}
+			d := newMultiSecondaryTestDispatcher(t, primary, map[string]*fakeDispatchSvc{"secondary": secondary}, rpc, "hedged(['secondary'])", time.Millisecond, 5*time.Millisecond,
+				func(config *ClusterDispatcherConfig) {
+					if tc.unconfigured {
+						config.SecondaryDispatchExprs = nil
+					}
+					if tc.allowOverrides {
+						overrides, err := NewStrategyOverrides([]string{"secondary"})
+						require.NoError(t, err)
+						config.StrategyOverrides = overrides
+					}
+				})
 
-		resp, err := d.DispatchCheck(withStrategyOverride(t.Context(), preferSecondary), testCheckRequest())
-		require.NoError(t, err)
-		require.Equal(t, fromSecondary, resp.Metadata.DispatchCount)
-		require.Equal(t, uint32(0), primary.calls.Load())
-		require.InDelta(t, overridden+1, testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("check", preferSecondaryFunction, "override")), 0)
+			ctx := t.Context()
+			if tc.override != "" {
+				ctx = withStrategyOverride(ctx, tc.override)
+			}
 
-		// Without the header, the configured expression applies.
-		resp, err = d.DispatchCheck(t.Context(), testCheckRequest())
-		require.NoError(t, err)
-		require.Equal(t, fromPrimary, resp.Metadata.DispatchCount)
-	})
+			strategyCount := func() float64 {
+				return testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues(rpc, tc.expectedStrategy, tc.expectedSource))
+			}
+			evalFailures := func() float64 { return testutil.ToFloat64(exprEvalErrorsCounter.WithLabelValues(rpc)) }
+			races, failures := strategyCount(), evalFailures()
 
-	t.Run("streaming uses the override", func(t *testing.T) {
-		primary := &fakeDispatchSvc{dispatchCount: fromPrimary}
-		secondary := &fakeDispatchSvc{dispatchCount: fromSecondary, sleepTime: 50 * time.Millisecond}
-		d := newOverrideTestDispatcher(t, primary, secondary, configured, true)
+			var from uint32
+			if tc.lookupSubjects {
+				stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupSubjectsResponse](ctx)
+				require.NoError(t, d.DispatchLookupSubjects(testLSRequest(), stream))
+				from = stream.Results()[0].Metadata.DispatchCount
+			} else {
+				resp, err := d.DispatchCheck(ctx, testCheckRequest())
+				require.NoError(t, err)
+				from = resp.Metadata.DispatchCount
+			}
 
-		ctx := withStrategyOverride(t.Context(), preferSecondary)
-		stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupSubjectsResponse](ctx)
-		require.NoError(t, d.DispatchLookupSubjects(testLSRequest(), stream))
-		require.Equal(t, fromSecondary, stream.Results()[0].Metadata.DispatchCount)
-		require.Equal(t, uint32(0), primary.calls.Load())
-	})
-
-	t.Run("applies without a configured expression", func(t *testing.T) {
-		primary := &fakeDispatchSvc{dispatchCount: fromPrimary}
-		secondary := &fakeDispatchSvc{dispatchCount: fromSecondary, sleepTime: 50 * time.Millisecond}
-		d := newOverrideTestDispatcher(t, primary, secondary, nil, true)
-
-		resp, err := d.DispatchCheck(withStrategyOverride(t.Context(), preferSecondary), testCheckRequest())
-		require.NoError(t, err)
-		require.Equal(t, fromSecondary, resp.Metadata.DispatchCount)
-
-		// Without the header, the primary answers alone.
-		resp, err = d.DispatchCheck(t.Context(), testCheckRequest())
-		require.NoError(t, err)
-		require.Equal(t, fromPrimary, resp.Metadata.DispatchCount)
-		require.Equal(t, uint32(1), secondary.calls.Load())
-	})
-
-	t.Run("ignored when overrides are disabled", func(t *testing.T) {
-		primary := &fakeDispatchSvc{dispatchCount: fromPrimary}
-		secondary := &fakeDispatchSvc{dispatchCount: fromSecondary, sleepTime: 50 * time.Millisecond}
-		d := newOverrideTestDispatcher(t, primary, secondary, configured, false)
-
-		resp, err := d.DispatchCheck(withStrategyOverride(t.Context(), preferSecondary), testCheckRequest())
-		require.NoError(t, err)
-		require.Equal(t, fromPrimary, resp.Metadata.DispatchCount)
-	})
-
-	t.Run("invalid override falls back to the configured expression", func(t *testing.T) {
-		primary := &fakeDispatchSvc{dispatchCount: fromPrimary}
-		secondary := &fakeDispatchSvc{dispatchCount: fromSecondary, sleepTime: 50 * time.Millisecond}
-		d := newOverrideTestDispatcher(t, primary, secondary, configured, true)
-
-		failures := testutil.ToFloat64(exprEvalErrorsCounter.WithLabelValues("check"))
-		configuredRaces := testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("check", hedgedFunction, "config"))
-
-		resp, err := d.DispatchCheck(withStrategyOverride(t.Context(), "prefer_secondary(['unknown'], duration('10s'))"), testCheckRequest())
-		require.NoError(t, err)
-		require.Equal(t, fromPrimary, resp.Metadata.DispatchCount)
-		require.InDelta(t, failures+1, testutil.ToFloat64(exprEvalErrorsCounter.WithLabelValues("check")), 0)
-		require.InDelta(t, configuredRaces+1, testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("check", hedgedFunction, "config")), 0)
-	})
+			require.Equal(t, tc.expectedFrom, from)
+			if tc.expectedFrom == fromSecondary {
+				// prefer_secondary's deadline is far away, so the primary never starts.
+				require.Equal(t, uint32(0), primary.calls.Load())
+			}
+			if tc.expectedStrategy == "" {
+				require.Equal(t, uint32(0), secondary.calls.Load())
+			} else {
+				require.InDelta(t, races+1, strategyCount(), 0)
+			}
+			if tc.expectedEvalFailure {
+				require.InDelta(t, failures+1, evalFailures(), 0)
+			} else {
+				require.InDelta(t, failures, evalFailures(), 0)
+			}
+		})
+	}
 }

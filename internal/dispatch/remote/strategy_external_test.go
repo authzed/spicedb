@@ -185,7 +185,7 @@ func TestExternalStrategyRegistration(t *testing.T) {
 
 func TestExternalStrategiesDoNotModifyBuiltIns(t *testing.T) {
 	before := len(registeredStrategies)
-	_, strategies, err := newDispatchEnv([]secondary.Function{{Name: "mine", Strategy: basePolicyStrategy{}}}, true)
+	_, strategies, err := newDispatchEnv([]secondary.Function{{Name: "mine", Strategy: basePolicyStrategy{}}})
 	require.NoError(t, err)
 	require.Len(t, strategies, before+1)
 	require.Len(t, registeredStrategies, before)

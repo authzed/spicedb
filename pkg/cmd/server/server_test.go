@@ -985,6 +985,7 @@ func TestDispatchStrategyOverrideHeader(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		allow         bool
+		queryPlan     []string
 		override      string
 		call          func(context.Context, *grpc.ClientConn) error
 		expectedError string
@@ -1002,22 +1003,30 @@ func TestDispatchStrategyOverrideHeader(t *testing.T) {
 			call:          checkPermission,
 			expectedError: "unknown secondary dispatcher `unknown`",
 		},
+		// The query plan engine dispatches to the primary only, so it would ignore the override.
 		{
-			name:          "override referencing the request",
+			name:          "check served by the query plan engine",
 			allow:         true,
-			override:      "request.resource_relation.namespace == 'doc' ? ['tiger'] : []",
+			queryPlan:     []string{"check"},
+			override:      "hedged(['tiger'])",
 			call:          checkPermission,
-			expectedError: "undeclared reference to 'request'",
+			expectedError: "query plan",
 		},
 		{
-			name:     "method that does not dispatch",
-			allow:    true,
-			override: "hedged(['tiger'])",
-			call: func(ctx context.Context, conn *grpc.ClientConn) error {
-				_, err := v1.NewSchemaServiceClient(conn).ReadSchema(ctx, &v1.ReadSchemaRequest{})
-				return err
-			},
-			expectedError: "not supported by /authzed.api.v1.SchemaService/ReadSchema",
+			name:          "lookup resources served by the query plan engine",
+			allow:         true,
+			queryPlan:     []string{"lr"},
+			override:      "hedged(['tiger'])",
+			call:          lookupResources,
+			expectedError: "query plan",
+		},
+		{
+			name:          "lookup subjects served by the query plan engine",
+			allow:         true,
+			queryPlan:     []string{"ls"},
+			override:      "hedged(['tiger'])",
+			call:          lookupSubjects,
+			expectedError: "query plan",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1036,6 +1045,7 @@ func TestDispatchStrategyOverrideHeader(t *testing.T) {
 				WithDispatchServer(util.GRPCServerConfig{Enabled: false}),
 				WithSilentlyDisableTelemetry(true),
 				WithEnableMemoryProtectionMiddleware(false),
+				SetExperimentalQueryPlan(tc.queryPlan),
 			}
 			if tc.allow {
 				opts = append(opts,
@@ -1061,6 +1071,34 @@ func TestDispatchStrategyOverrideHeader(t *testing.T) {
 			require.ErrorContains(t, err, tc.expectedError)
 		})
 	}
+}
+
+// lookupResources returns the error of the first response of a LookupResources.
+func lookupResources(ctx context.Context, conn *grpc.ClientConn) error {
+	stream, err := v1.NewPermissionsServiceClient(conn).LookupResources(ctx, &v1.LookupResourcesRequest{
+		ResourceObjectType: "document",
+		Permission:         "view",
+		Subject:            &v1.SubjectReference{Object: &v1.ObjectReference{ObjectType: "user", ObjectId: "alice"}},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = stream.Recv()
+	return err
+}
+
+// lookupSubjects returns the error of the first response of a LookupSubjects.
+func lookupSubjects(ctx context.Context, conn *grpc.ClientConn) error {
+	stream, err := v1.NewPermissionsServiceClient(conn).LookupSubjects(ctx, &v1.LookupSubjectsRequest{
+		Resource:          &v1.ObjectReference{ObjectType: "document", ObjectId: "doc"},
+		Permission:        "view",
+		SubjectObjectType: "user",
+	})
+	if err != nil {
+		return err
+	}
+	_, err = stream.Recv()
+	return err
 }
 
 func checkPermission(ctx context.Context, conn *grpc.ClientConn) error {

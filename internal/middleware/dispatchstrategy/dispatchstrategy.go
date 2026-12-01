@@ -3,14 +3,12 @@
 // configured secondary dispatch expression for the request and every dispatch it causes.
 //
 // The override travels with the request as incoming gRPC metadata. The public API validates it
-// (UnaryServerInterceptor, StreamServerInterceptor), dispatch clients forward it to the nodes
-// they dispatch to (UnaryClientInterceptor, StreamClientInterceptor), and code that detaches a
-// context from its request carries it over (PropagateIfExists).
+// (UnaryServerInterceptor, StreamServerInterceptor), and dispatch clients forward it to the nodes
+// they dispatch to (UnaryClientInterceptor, StreamClientInterceptor).
 package dispatchstrategy
 
 import (
 	"context"
-	"fmt"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -58,20 +56,14 @@ func FromContext(ctx context.Context) (string, bool) {
 	return values[0], true
 }
 
-// PropagateIfExists copies the strategy override from the source context to the target context,
-// if source has one, and returns the updated target context.
-func PropagateIfExists(source, target context.Context) context.Context {
-	expr, ok := FromContext(source)
-	if !ok {
-		return target
+// RejectIfPresent returns an InvalidArgument error if the request ctx belongs to has a strategy
+// override, for requests served by code that does not use secondary dispatch and would ignore
+// it. reason says what serves the request.
+func RejectIfPresent(ctx context.Context, reason string) error {
+	if _, ok := FromContext(ctx); !ok {
+		return nil
 	}
-
-	targetMD, _ := metadata.FromIncomingContext(target)
-	if targetMD == nil {
-		targetMD = metadata.New(nil)
-	}
-	targetMD.Set(metadataKey, expr)
-	return metadata.NewIncomingContext(target, targetMD)
+	return status.Errorf(codes.InvalidArgument, "the %s header is not supported: %s", metadataKey, reason)
 }
 
 // forward adds the strategy override of the request ctx belongs to, if any, to the outgoing
@@ -143,7 +135,7 @@ func validate(ctx context.Context, fullMethod string, validator Validator) error
 	}
 
 	if err := validator.Validate(values[0], kinds...); err != nil {
-		return status.Error(codes.InvalidArgument, fmt.Sprintf("invalid %s header: %s", metadataKey, err))
+		return status.Errorf(codes.InvalidArgument, "invalid %s header: %s", metadataKey, err)
 	}
 	return nil
 }

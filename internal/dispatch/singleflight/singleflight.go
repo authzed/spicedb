@@ -15,6 +15,7 @@ import (
 	"github.com/authzed/spicedb/internal/dispatch"
 	"github.com/authzed/spicedb/internal/dispatch/keys"
 	log "github.com/authzed/spicedb/internal/logging"
+	"github.com/authzed/spicedb/internal/middleware/dispatchstrategy"
 	v1 "github.com/authzed/spicedb/pkg/proto/dispatch/v1"
 )
 
@@ -92,7 +93,7 @@ func (d *Dispatcher) DispatchCheck(ctx context.Context, req *v1.DispatchCheckReq
 		return d.delegate.DispatchCheck(ctx, req)
 	}
 
-	sharedResp, isShared, err := d.checkGroup.Do(ctx, keyString, func(innerCtx context.Context) (*v1.DispatchCheckResponse, error) {
+	sharedResp, isShared, err := d.checkGroup.Do(ctx, flightKey(ctx, keyString), func(innerCtx context.Context) (*v1.DispatchCheckResponse, error) {
 		return d.delegate.DispatchCheck(innerCtx, req)
 	})
 
@@ -136,7 +137,7 @@ func (d *Dispatcher) DispatchExpand(ctx context.Context, req *v1.DispatchExpandR
 		return d.delegate.DispatchExpand(ctx, req)
 	}
 
-	sharedResp, isShared, err := d.expandGroup.Do(ctx, keyString, func(innerCtx context.Context) (*v1.DispatchExpandResponse, error) {
+	sharedResp, isShared, err := d.expandGroup.Do(ctx, flightKey(ctx, keyString), func(innerCtx context.Context) (*v1.DispatchExpandResponse, error) {
 		return d.delegate.DispatchExpand(innerCtx, req)
 	})
 
@@ -186,7 +187,7 @@ func (d *Dispatcher) DispatchQueryPlan(req *v1.DispatchQueryPlanRequest, stream 
 	}
 	keyString := hex.EncodeToString(key)
 
-	sharedResults, isShared, err := d.planCheckGroup.Do(stream.Context(), keyString, func(innerCtx context.Context) ([]*v1.DispatchQueryPlanResponse, error) {
+	sharedResults, isShared, err := d.planCheckGroup.Do(stream.Context(), flightKey(stream.Context(), keyString), func(innerCtx context.Context) ([]*v1.DispatchQueryPlanResponse, error) {
 		collecting := dispatch.NewCollectingDispatchStream[*v1.DispatchQueryPlanResponse](innerCtx)
 		if err := d.delegate.DispatchQueryPlan(req, collecting); err != nil {
 			return nil, err
@@ -205,6 +206,19 @@ func (d *Dispatcher) DispatchQueryPlan(req *v1.DispatchQueryPlanRequest, stream 
 		}
 	}
 	return nil
+}
+
+// flightKey returns the key of the flight a dispatch with the given dispatch key joins. A
+// flight runs with the context of its first caller, and the dispatches it makes take the
+// request's strategy override from that context (see package dispatchstrategy), so dispatches
+// share a flight only if they carry the same override.
+func flightKey(ctx context.Context, keyString string) string {
+	override, ok := dispatchstrategy.FromContext(ctx)
+	if !ok {
+		return keyString
+	}
+	// keyString is hex, so the separator cannot be part of it.
+	return keyString + "/" + override
 }
 
 func (d *Dispatcher) Close() error                    { return d.delegate.Close() }
