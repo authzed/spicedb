@@ -889,13 +889,15 @@ func TestCheckUsesDelayByDefaultForPrimary(t *testing.T) {
 		SecondaryDispatchExprs: map[string]*DispatchExpr{
 			"check": parsed,
 		},
-		StartingPrimaryHedgingDelay: 10 * time.Millisecond,
+		// Long enough that the secondary wins even on a loaded CI runner; the primary stops
+		// waiting as soon as the secondary's result ends the race.
+		StartingPrimaryHedgingDelay: 5 * time.Second,
 	})
 	require.NoError(t, err)
 	require.True(t, dispatcher.ReadyState().IsReady)
 
-	// Dispatch the check, which should (since it is the first request) add a delay of ~5ms to
-	// the primary, thus ensuring the secondary is used without any timeout for either,.
+	// Dispatch the check, which should (since it is the first request) apply the starting delay
+	// to the primary, thus ensuring the secondary is used without any timeout for either.
 	resp, err := dispatcher.DispatchCheck(t.Context(), &v1.DispatchCheckRequest{
 		ResourceRelation: &corev1.RelationReference{Namespace: "sometype", Relation: "somerel"},
 		ResourceIds:      []string{"foo"},
@@ -1181,13 +1183,15 @@ func TestCheckToUnsupportedRemovesHedgingDelay(t *testing.T) {
 		SecondaryDispatchExprs: map[string]*DispatchExpr{
 			"check": parsed,
 		},
-		StartingPrimaryHedgingDelay: 25 * time.Millisecond,
-	}) // NOTE: We use 25ms to reduce the risk of flakiness
+		// Far longer than the bound asserted below, so a slow CI runner cannot be mistaken for the
+		// delay. The first dispatch does not wait it out: the secondary's error starts the primary.
+		StartingPrimaryHedgingDelay: 5 * time.Second,
+	})
 	require.NoError(t, err)
 	require.True(t, dispatcher.ReadyState().IsReady)
 
-	// Dispatch the check, which should (since it is the first request) add a delay of at most ~25ms to
-	// the primary, but fallback to the primary on the error.
+	// Dispatch the check, which should (since it is the first request) apply the starting delay to
+	// the primary, but fall back to the primary on the secondary's error.
 	resp, err := dispatcher.DispatchCheck(t.Context(), &v1.DispatchCheckRequest{
 		ResourceRelation: &corev1.RelationReference{Namespace: "sometype", Relation: "somerel"},
 		ResourceIds:      []string{"foo"},
@@ -1219,7 +1223,7 @@ func TestCheckToUnsupportedRemovesHedgingDelay(t *testing.T) {
 	endTime := time.Now()
 	require.NoError(t, err)
 	require.Equal(t, uint32(1), resp.Metadata.DispatchCount)
-	require.LessOrEqual(t, endTime.Sub(startTime), 25*time.Millisecond)
+	require.Less(t, endTime.Sub(startTime), 1*time.Second)
 }
 
 type testResourceRelationError struct {
