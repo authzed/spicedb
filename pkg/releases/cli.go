@@ -24,7 +24,7 @@ func mustCheckAndLogVersionUpdate(
 ) error {
 	state, currentVersion, release, err := CheckIsLatestVersion(ctx, getCurrentVersion, getLatestRelease)
 	if err != nil {
-		log.Ctx(ctx).Warn().Str("this-version", currentVersion).Err(err).Msg("could not perform version checking; if this problem persists or to skip this check, add --skip-release-check=true")
+		log.Ctx(ctx).Warn().Str("this-version", currentVersion).Err(err).Msg("could not check for a newer SpiceDB release; if this persists, please report it at https://github.com/authzed/spicedb/issues. To skip this check, add --skip-release-check=true")
 		return nil
 	}
 
