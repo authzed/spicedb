@@ -2699,6 +2699,21 @@ func (m *MockCreatedRelationshipsReader) EXPECT() *MockCreatedRelationshipsReade
 	return m.recorder
 }
 
+// CreatedRelationshipsBaseline mocks base method.
+func (m *MockCreatedRelationshipsReader) CreatedRelationshipsBaseline(ctx context.Context) (datastore.RevisionWithSchemaHash, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreatedRelationshipsBaseline", ctx)
+	ret0, _ := ret[0].(datastore.RevisionWithSchemaHash)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreatedRelationshipsBaseline indicates an expected call of CreatedRelationshipsBaseline.
+func (mr *MockCreatedRelationshipsReaderMockRecorder) CreatedRelationshipsBaseline(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreatedRelationshipsBaseline", reflect.TypeOf((*MockCreatedRelationshipsReader)(nil).CreatedRelationshipsBaseline), ctx)
+}
+
 // RelationshipsCreatedAfter mocks base method.
 func (m *MockCreatedRelationshipsReader) RelationshipsCreatedAfter(revision datastore.Revision) (datastore.RelationshipQuerier, error) {
 	m.ctrl.T.Helper()

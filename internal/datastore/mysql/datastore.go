@@ -352,6 +352,15 @@ func (mds *mysqlDatastore) ReadWriteTx(
 				metadata = config.Metadata.AsMap()
 			}
 
+			// Take the schema hash lock before allocating the transaction ID, so that no
+			// transaction with an ID is in flight while a transaction holds the lock
+			// exclusively. CreatedRelationshipsBaseline relies on it.
+			if config.SchemaHashPrecondition != "" {
+				if err := assertSchemaHash(ctx, tx, mds.driver.SchemaRevision(), config.SchemaHashPrecondition, config.SchemaHashPreconditionExclusive); err != nil {
+					return err
+				}
+			}
+
 			newTxnID, err = mds.createNewTransaction(ctx, tx, metadata)
 			if err != nil {
 				return fmt.Errorf("unable to create new txn ID: %w", err)
@@ -380,11 +389,6 @@ func (mds *mysqlDatastore) ReadWriteTx(
 				newTxnID,
 			}
 
-			if config.SchemaHashPrecondition != "" {
-				if err := assertSchemaHash(ctx, rwt, config.SchemaHashPrecondition, config.SchemaHashPreconditionExclusive); err != nil {
-					return err
-				}
-			}
 			return fn(ctx, rwt)
 		}); err != nil {
 			if !config.DisableRetries && isErrorRetryable(err) {

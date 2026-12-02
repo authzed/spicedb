@@ -229,22 +229,31 @@ func (ss *schemaServer) precheckSchemaChanges(ctx context.Context, dl datalayer.
 		return &schemaPrecheck{}, nil
 	}
 
-	headRev, schemaHash, err := dl.HeadRevision(ctx)
-	if err != nil {
+	// The schema hash lock exists only in the new schema mode, in which the datalayer reports the
+	// schema hash.
+	if _, schemaHash, err := dl.HeadRevision(ctx); err != nil {
 		return nil, err
-	}
-	if schemaHash == datalayer.NoSchemaHashInLegacyMode {
+	} else if schemaHash == datalayer.NoSchemaHashInLegacyMode {
 		return &schemaPrecheck{}, nil
 	}
 
 	ctx, span := tracer.Start(ctx, "precheckSchemaChanges")
 	defer span.End()
-	schemaText, err := shared.CheckSchemaChanges(ctx, dl.SnapshotReader(headRev, schemaHash), ss.caveatTypeSet, validated)
+
+	baseline, err := reader.CreatedRelationshipsBaseline(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if baseline.SchemaHash == "" {
+		return &schemaPrecheck{}, nil
+	}
+
+	schemaText, err := shared.CheckSchemaChanges(ctx, dl.SnapshotReader(baseline.Revision, datalayer.SchemaHash(baseline.SchemaHash)), ss.caveatTypeSet, validated)
 	if err != nil {
 		return nil, err
 	}
 
-	return &schemaPrecheck{reader: reader, revision: headRev, schemaText: schemaText}, nil
+	return &schemaPrecheck{reader: reader, revision: baseline.Revision, schemaText: schemaText}, nil
 }
 
 // querier returns the querier for the schema change checks under the schema lock, which rwt
