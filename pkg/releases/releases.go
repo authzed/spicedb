@@ -32,13 +32,10 @@ type Release struct {
 
 // GetLatestRelease returns the latest release of SpiceDB, as reported by the GitHub API.
 func GetLatestRelease(ctx context.Context) (*Release, error) {
-	return getLatestReleaseWithClient(ctx, nil /* use default */)
+	return getLatestReleaseWithClient(ctx, http.DefaultClient)
 }
 
 func getLatestReleaseWithClient(ctx context.Context, httpClient *http.Client) (*Release, error) {
-	if httpClient == nil {
-		httpClient = http.DefaultClient
-	}
 	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", githubNamespace, githubRepository)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
