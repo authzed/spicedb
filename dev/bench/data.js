@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1794846260441,
+  "lastUpdate": 1796224330989,
   "repoUrl": "https://github.com/authzed/spicedb",
   "entries": {
     "Benchmark": [
@@ -492492,6 +492492,2490 @@ window.BENCHMARK_DATA = {
             "value": 0,
             "unit": "allocs/op",
             "extra": "00000289260908 times"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "tstirrat@gmail.com",
+            "name": "Tanner Stirrat",
+            "username": "tstirrat15"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "cbd74078e49c7ccff1b6a8ee6d29176532f54d44",
+          "message": "fix: reduce validation window for writeschema in postgres (#3528)",
+          "timestamp": "2026-12-02T07:58:03-07:00",
+          "tree_id": "1846b4c60a5ca4b1485e2a134a422872bd297b1f",
+          "url": "https://github.com/authzed/spicedb/commit/cbd74078e49c7ccff1b6a8ee6d29176532f54d44"
+        },
+        "date": 1796224330536,
+        "tool": "go",
+        "benches": [
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/wildcard/5000 (github.com/authzed/spicedb/internal/datasets)",
+            "value": 140009,
+            "unit": "ns/op\t   41080 B/op\t       5 allocs/op",
+            "extra": "42615 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/wildcard/5000 (github.com/authzed/spicedb/internal/datasets) - ns/op",
+            "value": 140009,
+            "unit": "ns/op",
+            "extra": "42615 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/wildcard/5000 (github.com/authzed/spicedb/internal/datasets) - B/op",
+            "value": 41080,
+            "unit": "B/op",
+            "extra": "42615 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/wildcard/5000 (github.com/authzed/spicedb/internal/datasets) - allocs/op",
+            "value": 5,
+            "unit": "allocs/op",
+            "extra": "42615 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/existing5000/disjoint10 (github.com/authzed/spicedb/internal/datasets)",
+            "value": 70531,
+            "unit": "ns/op\t   41536 B/op\t       8 allocs/op",
+            "extra": "85148 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/existing5000/disjoint10 (github.com/authzed/spicedb/internal/datasets) - ns/op",
+            "value": 70531,
+            "unit": "ns/op",
+            "extra": "85148 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/existing5000/disjoint10 (github.com/authzed/spicedb/internal/datasets) - B/op",
+            "value": 41536,
+            "unit": "B/op",
+            "extra": "85148 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/existing5000/disjoint10 (github.com/authzed/spicedb/internal/datasets) - allocs/op",
+            "value": 8,
+            "unit": "allocs/op",
+            "extra": "85148 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/existing5000/overlap10 (github.com/authzed/spicedb/internal/datasets)",
+            "value": 71070,
+            "unit": "ns/op\t   42656 B/op\t      28 allocs/op",
+            "extra": "83604 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/existing5000/overlap10 (github.com/authzed/spicedb/internal/datasets) - ns/op",
+            "value": 71070,
+            "unit": "ns/op",
+            "extra": "83604 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/existing5000/overlap10 (github.com/authzed/spicedb/internal/datasets) - B/op",
+            "value": 42656,
+            "unit": "B/op",
+            "extra": "83604 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/existing5000/overlap10 (github.com/authzed/spicedb/internal/datasets) - allocs/op",
+            "value": 28,
+            "unit": "allocs/op",
+            "extra": "83604 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/existing5000/overlap5000 (github.com/authzed/spicedb/internal/datasets)",
+            "value": 1011239,
+            "unit": "ns/op\t  860472 B/op\t   10022 allocs/op",
+            "extra": "5883 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/existing5000/overlap5000 (github.com/authzed/spicedb/internal/datasets) - ns/op",
+            "value": 1011239,
+            "unit": "ns/op",
+            "extra": "5883 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/existing5000/overlap5000 (github.com/authzed/spicedb/internal/datasets) - B/op",
+            "value": 860472,
+            "unit": "B/op",
+            "extra": "5883 times"
+          },
+          {
+            "name": "BenchmarkSubjectSetSubtractAll/existing5000/overlap5000 (github.com/authzed/spicedb/internal/datasets) - allocs/op",
+            "value": 10022,
+            "unit": "allocs/op",
+            "extra": "5883 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SnapshotRead (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 588830,
+            "unit": "ns/op\t   15069 B/op\t     217 allocs/op",
+            "extra": "9068 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SnapshotRead (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 588830,
+            "unit": "ns/op",
+            "extra": "9068 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SnapshotRead (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 15069,
+            "unit": "B/op",
+            "extra": "9068 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SnapshotRead (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 217,
+            "unit": "allocs/op",
+            "extra": "9068 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SnapshotReadOnlyNamespace (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 7182889,
+            "unit": "ns/op\t   94074 B/op\t   20131 allocs/op",
+            "extra": "780 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SnapshotReadOnlyNamespace (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 7182889,
+            "unit": "ns/op",
+            "extra": "780 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SnapshotReadOnlyNamespace (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 94074,
+            "unit": "B/op",
+            "extra": "780 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SnapshotReadOnlyNamespace (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 20131,
+            "unit": "allocs/op",
+            "extra": "780 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadOnlyNamespace/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 6929644,
+            "unit": "ns/op\t   97126 B/op\t   20190 allocs/op",
+            "extra": "874 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadOnlyNamespace/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 6929644,
+            "unit": "ns/op",
+            "extra": "874 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadOnlyNamespace/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 97126,
+            "unit": "B/op",
+            "extra": "874 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadOnlyNamespace/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 20190,
+            "unit": "allocs/op",
+            "extra": "874 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadOnlyNamespace/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 8918409,
+            "unit": "ns/op\t   97195 B/op\t   20190 allocs/op",
+            "extra": "672 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadOnlyNamespace/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 8918409,
+            "unit": "ns/op",
+            "extra": "672 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadOnlyNamespace/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 97195,
+            "unit": "B/op",
+            "extra": "672 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadOnlyNamespace/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 20190,
+            "unit": "allocs/op",
+            "extra": "672 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadWithRelation/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 6819857,
+            "unit": "ns/op\t   77719 B/op\t   15205 allocs/op",
+            "extra": "868 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadWithRelation/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 6819857,
+            "unit": "ns/op",
+            "extra": "868 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadWithRelation/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 77719,
+            "unit": "B/op",
+            "extra": "868 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadWithRelation/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 15205,
+            "unit": "allocs/op",
+            "extra": "868 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadWithRelation/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 8569708,
+            "unit": "ns/op\t   77667 B/op\t   15205 allocs/op",
+            "extra": "687 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadWithRelation/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 8569708,
+            "unit": "ns/op",
+            "extra": "687 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadWithRelation/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 77667,
+            "unit": "B/op",
+            "extra": "687 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadWithRelation/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 15205,
+            "unit": "allocs/op",
+            "extra": "687 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadAllResourceFields/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 612870,
+            "unit": "ns/op\t   18163 B/op\t     276 allocs/op",
+            "extra": "9426 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadAllResourceFields/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 612870,
+            "unit": "ns/op",
+            "extra": "9426 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadAllResourceFields/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 18163,
+            "unit": "B/op",
+            "extra": "9426 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadAllResourceFields/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 276,
+            "unit": "allocs/op",
+            "extra": "9426 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadAllResourceFields/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 656558,
+            "unit": "ns/op\t   18140 B/op\t     276 allocs/op",
+            "extra": "8068 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadAllResourceFields/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 656558,
+            "unit": "ns/op",
+            "extra": "8068 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadAllResourceFields/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 18140,
+            "unit": "B/op",
+            "extra": "8068 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SortedSnapshotReadAllResourceFields/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 276,
+            "unit": "allocs/op",
+            "extra": "8068 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SnapshotReverseRead (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 27548341,
+            "unit": "ns/op\t  173416 B/op\t   20201 allocs/op",
+            "extra": "214 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SnapshotReverseRead (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 27548341,
+            "unit": "ns/op",
+            "extra": "214 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SnapshotReverseRead (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 173416,
+            "unit": "B/op",
+            "extra": "214 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/SnapshotReverseRead (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 20201,
+            "unit": "allocs/op",
+            "extra": "214 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/Touch (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 6855907,
+            "unit": "ns/op\t   22869 B/op\t     288 allocs/op",
+            "extra": "928 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/Touch (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 6855907,
+            "unit": "ns/op",
+            "extra": "928 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/Touch (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 22869,
+            "unit": "B/op",
+            "extra": "928 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/Touch (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 288,
+            "unit": "allocs/op",
+            "extra": "928 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/Create (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 7728498,
+            "unit": "ns/op\t   20263 B/op\t     282 allocs/op",
+            "extra": "810 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/Create (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 7728498,
+            "unit": "ns/op",
+            "extra": "810 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/Create (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 20263,
+            "unit": "B/op",
+            "extra": "810 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/Create (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 282,
+            "unit": "allocs/op",
+            "extra": "810 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0_ (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 15057498,
+            "unit": "ns/op\t 4465162 B/op\t   45838 allocs/op",
+            "extra": "385 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0_ (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 15057498,
+            "unit": "ns/op",
+            "extra": "385 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0_ (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 4465162,
+            "unit": "B/op",
+            "extra": "385 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0_ (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 45838,
+            "unit": "allocs/op",
+            "extra": "385 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0.1_ (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 18624177,
+            "unit": "ns/op\t 4512318 B/op\t   45973 allocs/op",
+            "extra": "312 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0.1_ (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 18624177,
+            "unit": "ns/op",
+            "extra": "312 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0.1_ (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 4512318,
+            "unit": "B/op",
+            "extra": "312 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0.1_ (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 45973,
+            "unit": "allocs/op",
+            "extra": "312 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0.25_ (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 23283088,
+            "unit": "ns/op\t 4441642 B/op\t   46432 allocs/op",
+            "extra": "260 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0.25_ (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 23283088,
+            "unit": "ns/op",
+            "extra": "260 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0.25_ (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 4441642,
+            "unit": "B/op",
+            "extra": "260 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0.25_ (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 46432,
+            "unit": "allocs/op",
+            "extra": "260 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0.5_ (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 31201587,
+            "unit": "ns/op\t 4657116 B/op\t   46946 allocs/op",
+            "extra": "196 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0.5_ (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 31201587,
+            "unit": "ns/op",
+            "extra": "196 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0.5_ (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 4657116,
+            "unit": "B/op",
+            "extra": "196 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/0.5_ (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 46946,
+            "unit": "allocs/op",
+            "extra": "196 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/1_ (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 39802264,
+            "unit": "ns/op\t 5168362 B/op\t   48096 allocs/op",
+            "extra": "136 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/1_ (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 39802264,
+            "unit": "ns/op",
+            "extra": "136 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/1_ (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 5168362,
+            "unit": "B/op",
+            "extra": "136 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-static/TestTuple/CreateAndTouch/1_ (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 48096,
+            "unit": "allocs/op",
+            "extra": "136 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SnapshotRead (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 589830,
+            "unit": "ns/op\t   15051 B/op\t     217 allocs/op",
+            "extra": "9488 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SnapshotRead (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 589830,
+            "unit": "ns/op",
+            "extra": "9488 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SnapshotRead (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 15051,
+            "unit": "B/op",
+            "extra": "9488 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SnapshotRead (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 217,
+            "unit": "allocs/op",
+            "extra": "9488 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SnapshotReadOnlyNamespace (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 7745423,
+            "unit": "ns/op\t   94062 B/op\t   20131 allocs/op",
+            "extra": "777 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SnapshotReadOnlyNamespace (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 7745423,
+            "unit": "ns/op",
+            "extra": "777 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SnapshotReadOnlyNamespace (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 94062,
+            "unit": "B/op",
+            "extra": "777 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SnapshotReadOnlyNamespace (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 20131,
+            "unit": "allocs/op",
+            "extra": "777 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadOnlyNamespace/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 6832803,
+            "unit": "ns/op\t   97151 B/op\t   20190 allocs/op",
+            "extra": "787 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadOnlyNamespace/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 6832803,
+            "unit": "ns/op",
+            "extra": "787 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadOnlyNamespace/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 97151,
+            "unit": "B/op",
+            "extra": "787 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadOnlyNamespace/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 20190,
+            "unit": "allocs/op",
+            "extra": "787 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadOnlyNamespace/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 8844276,
+            "unit": "ns/op\t   97179 B/op\t   20190 allocs/op",
+            "extra": "680 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadOnlyNamespace/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 8844276,
+            "unit": "ns/op",
+            "extra": "680 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadOnlyNamespace/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 97179,
+            "unit": "B/op",
+            "extra": "680 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadOnlyNamespace/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 20190,
+            "unit": "allocs/op",
+            "extra": "680 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadWithRelation/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 7077073,
+            "unit": "ns/op\t   77705 B/op\t   15205 allocs/op",
+            "extra": "907 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadWithRelation/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 7077073,
+            "unit": "ns/op",
+            "extra": "907 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadWithRelation/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 77705,
+            "unit": "B/op",
+            "extra": "907 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadWithRelation/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 15205,
+            "unit": "allocs/op",
+            "extra": "907 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadWithRelation/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 8741827,
+            "unit": "ns/op\t   77552 B/op\t   15205 allocs/op",
+            "extra": "698 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadWithRelation/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 8741827,
+            "unit": "ns/op",
+            "extra": "698 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadWithRelation/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 77552,
+            "unit": "B/op",
+            "extra": "698 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadWithRelation/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 15205,
+            "unit": "allocs/op",
+            "extra": "698 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadAllResourceFields/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 612196,
+            "unit": "ns/op\t   18164 B/op\t     277 allocs/op",
+            "extra": "9030 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadAllResourceFields/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 612196,
+            "unit": "ns/op",
+            "extra": "9030 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadAllResourceFields/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 18164,
+            "unit": "B/op",
+            "extra": "9030 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadAllResourceFields/ByResource (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 277,
+            "unit": "allocs/op",
+            "extra": "9030 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadAllResourceFields/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 650504,
+            "unit": "ns/op\t   18155 B/op\t     276 allocs/op",
+            "extra": "9315 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadAllResourceFields/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 650504,
+            "unit": "ns/op",
+            "extra": "9315 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadAllResourceFields/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 18155,
+            "unit": "B/op",
+            "extra": "9315 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SortedSnapshotReadAllResourceFields/BySubject (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 276,
+            "unit": "allocs/op",
+            "extra": "9315 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SnapshotReverseRead (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 27513172,
+            "unit": "ns/op\t  172671 B/op\t   20199 allocs/op",
+            "extra": "226 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SnapshotReverseRead (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 27513172,
+            "unit": "ns/op",
+            "extra": "226 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SnapshotReverseRead (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 172671,
+            "unit": "B/op",
+            "extra": "226 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/SnapshotReverseRead (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 20199,
+            "unit": "allocs/op",
+            "extra": "226 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/Touch (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 1034577,
+            "unit": "ns/op\t   20501 B/op\t     265 allocs/op",
+            "extra": "5487 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/Touch (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 1034577,
+            "unit": "ns/op",
+            "extra": "5487 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/Touch (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 20501,
+            "unit": "B/op",
+            "extra": "5487 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/Touch (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 265,
+            "unit": "allocs/op",
+            "extra": "5487 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/Create (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 1003620,
+            "unit": "ns/op\t   17850 B/op\t     259 allocs/op",
+            "extra": "7008 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/Create (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 1003620,
+            "unit": "ns/op",
+            "extra": "7008 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/Create (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 17850,
+            "unit": "B/op",
+            "extra": "7008 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/Create (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 259,
+            "unit": "allocs/op",
+            "extra": "7008 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0_ (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 14492902,
+            "unit": "ns/op\t 4462682 B/op\t   45815 allocs/op",
+            "extra": "402 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0_ (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 14492902,
+            "unit": "ns/op",
+            "extra": "402 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0_ (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 4462682,
+            "unit": "B/op",
+            "extra": "402 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0_ (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 45815,
+            "unit": "allocs/op",
+            "extra": "402 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0.1_ (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 18320629,
+            "unit": "ns/op\t 4509502 B/op\t   45950 allocs/op",
+            "extra": "318 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0.1_ (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 18320629,
+            "unit": "ns/op",
+            "extra": "318 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0.1_ (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 4509502,
+            "unit": "B/op",
+            "extra": "318 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0.1_ (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 45950,
+            "unit": "allocs/op",
+            "extra": "318 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0.25_ (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 23250927,
+            "unit": "ns/op\t 4439490 B/op\t   46409 allocs/op",
+            "extra": "248 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0.25_ (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 23250927,
+            "unit": "ns/op",
+            "extra": "248 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0.25_ (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 4439490,
+            "unit": "B/op",
+            "extra": "248 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0.25_ (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 46409,
+            "unit": "allocs/op",
+            "extra": "248 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0.5_ (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 31873401,
+            "unit": "ns/op\t 4653398 B/op\t   46922 allocs/op",
+            "extra": "190 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0.5_ (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 31873401,
+            "unit": "ns/op",
+            "extra": "190 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0.5_ (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 4653398,
+            "unit": "B/op",
+            "extra": "190 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/0.5_ (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 46922,
+            "unit": "allocs/op",
+            "extra": "190 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/1_ (github.com/authzed/spicedb/internal/datastore/benchmark)",
+            "value": 37299995,
+            "unit": "ns/op\t 5164715 B/op\t   48074 allocs/op",
+            "extra": "139 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/1_ (github.com/authzed/spicedb/internal/datastore/benchmark) - ns/op",
+            "value": 37299995,
+            "unit": "ns/op",
+            "extra": "139 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/1_ (github.com/authzed/spicedb/internal/datastore/benchmark) - B/op",
+            "value": 5164715,
+            "unit": "B/op",
+            "extra": "139 times"
+          },
+          {
+            "name": "BenchmarkDatastoreDriver/cockroachdb-overlap-insecure/TestTuple/CreateAndTouch/1_ (github.com/authzed/spicedb/internal/datastore/benchmark) - allocs/op",
+            "value": 48074,
+            "unit": "allocs/op",
+            "extra": "139 times"
+          },
+          {
+            "name": "BenchmarkOptimizedRevisions (github.com/authzed/spicedb/internal/datastore/proxy)",
+            "value": 682.3,
+            "unit": "ns/op\t     303 B/op\t       3 allocs/op",
+            "extra": "10131387 times"
+          },
+          {
+            "name": "BenchmarkOptimizedRevisions (github.com/authzed/spicedb/internal/datastore/proxy) - ns/op",
+            "value": 682.3,
+            "unit": "ns/op",
+            "extra": "10131387 times"
+          },
+          {
+            "name": "BenchmarkOptimizedRevisions (github.com/authzed/spicedb/internal/datastore/proxy) - B/op",
+            "value": 303,
+            "unit": "B/op",
+            "extra": "10131387 times"
+          },
+          {
+            "name": "BenchmarkOptimizedRevisions (github.com/authzed/spicedb/internal/datastore/proxy) - allocs/op",
+            "value": 3,
+            "unit": "allocs/op",
+            "extra": "10131387 times"
+          },
+          {
+            "name": "BenchmarkQueryRelsWithIntegrity/withIntegrity=true (github.com/authzed/spicedb/internal/datastore/proxy)",
+            "value": 2977178,
+            "unit": "ns/op\t 2245657 B/op\t   17080 allocs/op",
+            "extra": "2017 times"
+          },
+          {
+            "name": "BenchmarkQueryRelsWithIntegrity/withIntegrity=true (github.com/authzed/spicedb/internal/datastore/proxy) - ns/op",
+            "value": 2977178,
+            "unit": "ns/op",
+            "extra": "2017 times"
+          },
+          {
+            "name": "BenchmarkQueryRelsWithIntegrity/withIntegrity=true (github.com/authzed/spicedb/internal/datastore/proxy) - B/op",
+            "value": 2245657,
+            "unit": "B/op",
+            "extra": "2017 times"
+          },
+          {
+            "name": "BenchmarkQueryRelsWithIntegrity/withIntegrity=true (github.com/authzed/spicedb/internal/datastore/proxy) - allocs/op",
+            "value": 17080,
+            "unit": "allocs/op",
+            "extra": "2017 times"
+          },
+          {
+            "name": "BenchmarkQueryRelsWithIntegrity/withIntegrity=false (github.com/authzed/spicedb/internal/datastore/proxy)",
+            "value": 2427518,
+            "unit": "ns/op\t 2101464 B/op\t   14076 allocs/op",
+            "extra": "2476 times"
+          },
+          {
+            "name": "BenchmarkQueryRelsWithIntegrity/withIntegrity=false (github.com/authzed/spicedb/internal/datastore/proxy) - ns/op",
+            "value": 2427518,
+            "unit": "ns/op",
+            "extra": "2476 times"
+          },
+          {
+            "name": "BenchmarkQueryRelsWithIntegrity/withIntegrity=false (github.com/authzed/spicedb/internal/datastore/proxy) - B/op",
+            "value": 2101464,
+            "unit": "B/op",
+            "extra": "2476 times"
+          },
+          {
+            "name": "BenchmarkQueryRelsWithIntegrity/withIntegrity=false (github.com/authzed/spicedb/internal/datastore/proxy) - allocs/op",
+            "value": 14076,
+            "unit": "allocs/op",
+            "extra": "2476 times"
+          },
+          {
+            "name": "BenchmarkComputeRelationshipHash (github.com/authzed/spicedb/internal/datastore/proxy)",
+            "value": 603.2,
+            "unit": "ns/op\t     144 B/op\t       3 allocs/op",
+            "extra": "9909374 times"
+          },
+          {
+            "name": "BenchmarkComputeRelationshipHash (github.com/authzed/spicedb/internal/datastore/proxy) - ns/op",
+            "value": 603.2,
+            "unit": "ns/op",
+            "extra": "9909374 times"
+          },
+          {
+            "name": "BenchmarkComputeRelationshipHash (github.com/authzed/spicedb/internal/datastore/proxy) - B/op",
+            "value": 144,
+            "unit": "B/op",
+            "extra": "9909374 times"
+          },
+          {
+            "name": "BenchmarkComputeRelationshipHash (github.com/authzed/spicedb/internal/datastore/proxy) - allocs/op",
+            "value": 3,
+            "unit": "allocs/op",
+            "extra": "9909374 times"
+          },
+          {
+            "name": "BenchmarkUniqueIDs/presized_map (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache)",
+            "value": 4637,
+            "unit": "ns/op\t    5288 B/op\t       4 allocs/op",
+            "extra": "1291576 times"
+          },
+          {
+            "name": "BenchmarkUniqueIDs/presized_map (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - ns/op",
+            "value": 4637,
+            "unit": "ns/op",
+            "extra": "1291576 times"
+          },
+          {
+            "name": "BenchmarkUniqueIDs/presized_map (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - B/op",
+            "value": 5288,
+            "unit": "B/op",
+            "extra": "1291576 times"
+          },
+          {
+            "name": "BenchmarkUniqueIDs/presized_map (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - allocs/op",
+            "value": 4,
+            "unit": "allocs/op",
+            "extra": "1291576 times"
+          },
+          {
+            "name": "BenchmarkUniqueIDs/mapz.Set (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache)",
+            "value": 9389,
+            "unit": "ns/op\t    8488 B/op\t      10 allocs/op",
+            "extra": "648193 times"
+          },
+          {
+            "name": "BenchmarkUniqueIDs/mapz.Set (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - ns/op",
+            "value": 9389,
+            "unit": "ns/op",
+            "extra": "648193 times"
+          },
+          {
+            "name": "BenchmarkUniqueIDs/mapz.Set (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - B/op",
+            "value": 8488,
+            "unit": "B/op",
+            "extra": "648193 times"
+          },
+          {
+            "name": "BenchmarkUniqueIDs/mapz.Set (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - allocs/op",
+            "value": 10,
+            "unit": "allocs/op",
+            "extra": "648193 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/hot-object/subject-diverse (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache)",
+            "value": 7933,
+            "unit": "ns/op\t         0.0000044 delegate-queries/op\t     959 B/op\t      18 allocs/op",
+            "extra": "687151 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/hot-object/subject-diverse (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - ns/op",
+            "value": 7933,
+            "unit": "ns/op",
+            "extra": "687151 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/hot-object/subject-diverse (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - delegate-queries/op",
+            "value": 0.0000044,
+            "unit": "delegate-queries/op",
+            "extra": "687151 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/hot-object/subject-diverse (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - B/op",
+            "value": 959,
+            "unit": "B/op",
+            "extra": "687151 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/hot-object/subject-diverse (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - allocs/op",
+            "value": 18,
+            "unit": "allocs/op",
+            "extra": "687151 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/hot-object/subject-repetitive (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache)",
+            "value": 7572,
+            "unit": "ns/op\t         0.0000041 delegate-queries/op\t    1032 B/op\t      19 allocs/op",
+            "extra": "734269 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/hot-object/subject-repetitive (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - ns/op",
+            "value": 7572,
+            "unit": "ns/op",
+            "extra": "734269 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/hot-object/subject-repetitive (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - delegate-queries/op",
+            "value": 0.0000041,
+            "unit": "delegate-queries/op",
+            "extra": "734269 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/hot-object/subject-repetitive (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - B/op",
+            "value": 1032,
+            "unit": "B/op",
+            "extra": "734269 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/hot-object/subject-repetitive (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - allocs/op",
+            "value": 19,
+            "unit": "allocs/op",
+            "extra": "734269 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/warm-objects (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache)",
+            "value": 9989,
+            "unit": "ns/op\t         0.0003410 delegate-queries/op\t     974 B/op\t      18 allocs/op",
+            "extra": "563036 times\n64 procs"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/warm-objects (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - ns/op",
+            "value": 9989,
+            "unit": "ns/op",
+            "extra": "563036 times\n64 procs"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/warm-objects (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - delegate-queries/op",
+            "value": 0.000341,
+            "unit": "delegate-queries/op",
+            "extra": "563036 times\n64 procs"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/warm-objects (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - B/op",
+            "value": 974,
+            "unit": "B/op",
+            "extra": "563036 times\n64 procs"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/warm-objects (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - allocs/op",
+            "value": 18,
+            "unit": "allocs/op",
+            "extra": "563036 times\n64 procs"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/cold-objects (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache)",
+            "value": 3740541,
+            "unit": "ns/op\t         1.000 delegate-queries/op\t    1777 B/op\t      47 allocs/op",
+            "extra": "1537 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/cold-objects (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - ns/op",
+            "value": 3740541,
+            "unit": "ns/op",
+            "extra": "1537 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/cold-objects (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - delegate-queries/op",
+            "value": 1,
+            "unit": "delegate-queries/op",
+            "extra": "1537 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/cold-objects (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - B/op",
+            "value": 1777,
+            "unit": "B/op",
+            "extra": "1537 times"
+          },
+          {
+            "name": "BenchmarkFullRelationCacheWorkloads/cold-objects (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - allocs/op",
+            "value": 47,
+            "unit": "allocs/op",
+            "extra": "1537 times"
+          },
+          {
+            "name": "BenchmarkServeWideQuery (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache)",
+            "value": 945155,
+            "unit": "ns/op\t   91288 B/op\t     231 allocs/op",
+            "extra": "6571 times"
+          },
+          {
+            "name": "BenchmarkServeWideQuery (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - ns/op",
+            "value": 945155,
+            "unit": "ns/op",
+            "extra": "6571 times"
+          },
+          {
+            "name": "BenchmarkServeWideQuery (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - B/op",
+            "value": 91288,
+            "unit": "B/op",
+            "extra": "6571 times"
+          },
+          {
+            "name": "BenchmarkServeWideQuery (github.com/authzed/spicedb/internal/datastore/proxy/fullrelationcache) - allocs/op",
+            "value": 231,
+            "unit": "allocs/op",
+            "extra": "6571 times"
+          },
+          {
+            "name": "BenchmarkSecondaryDispatching (github.com/authzed/spicedb/internal/dispatch/remote)",
+            "value": 26831,
+            "unit": "ns/op\t    3628 B/op\t      58 allocs/op",
+            "extra": "431025 times"
+          },
+          {
+            "name": "BenchmarkSecondaryDispatching (github.com/authzed/spicedb/internal/dispatch/remote) - ns/op",
+            "value": 26831,
+            "unit": "ns/op",
+            "extra": "431025 times"
+          },
+          {
+            "name": "BenchmarkSecondaryDispatching (github.com/authzed/spicedb/internal/dispatch/remote) - B/op",
+            "value": 3628,
+            "unit": "B/op",
+            "extra": "431025 times"
+          },
+          {
+            "name": "BenchmarkSecondaryDispatching (github.com/authzed/spicedb/internal/dispatch/remote) - allocs/op",
+            "value": 58,
+            "unit": "allocs/op",
+            "extra": "431025 times"
+          },
+          {
+            "name": "BenchmarkPatternMatcher (github.com/authzed/spicedb/internal/fdw/tables)",
+            "value": 3859,
+            "unit": "ns/op\t    5952 B/op\t      50 allocs/op",
+            "extra": "1580019 times"
+          },
+          {
+            "name": "BenchmarkPatternMatcher (github.com/authzed/spicedb/internal/fdw/tables) - ns/op",
+            "value": 3859,
+            "unit": "ns/op",
+            "extra": "1580019 times"
+          },
+          {
+            "name": "BenchmarkPatternMatcher (github.com/authzed/spicedb/internal/fdw/tables) - B/op",
+            "value": 5952,
+            "unit": "B/op",
+            "extra": "1580019 times"
+          },
+          {
+            "name": "BenchmarkPatternMatcher (github.com/authzed/spicedb/internal/fdw/tables) - allocs/op",
+            "value": 50,
+            "unit": "allocs/op",
+            "extra": "1580019 times"
+          },
+          {
+            "name": "BenchmarkCompletedObservationBatch (github.com/authzed/spicedb/internal/querysignals)",
+            "value": 331117,
+            "unit": "ns/op\t   38452 B/op\t    1351 allocs/op",
+            "extra": "18524 times"
+          },
+          {
+            "name": "BenchmarkCompletedObservationBatch (github.com/authzed/spicedb/internal/querysignals) - ns/op",
+            "value": 331117,
+            "unit": "ns/op",
+            "extra": "18524 times"
+          },
+          {
+            "name": "BenchmarkCompletedObservationBatch (github.com/authzed/spicedb/internal/querysignals) - B/op",
+            "value": 38452,
+            "unit": "B/op",
+            "extra": "18524 times"
+          },
+          {
+            "name": "BenchmarkCompletedObservationBatch (github.com/authzed/spicedb/internal/querysignals) - allocs/op",
+            "value": 1351,
+            "unit": "allocs/op",
+            "extra": "18524 times"
+          },
+          {
+            "name": "BenchmarkPlanningSignals/disabled (github.com/authzed/spicedb/internal/querysignals)",
+            "value": 28842,
+            "unit": "ns/op\t   16164 B/op\t     224 allocs/op",
+            "extra": "209022 times"
+          },
+          {
+            "name": "BenchmarkPlanningSignals/disabled (github.com/authzed/spicedb/internal/querysignals) - ns/op",
+            "value": 28842,
+            "unit": "ns/op",
+            "extra": "209022 times"
+          },
+          {
+            "name": "BenchmarkPlanningSignals/disabled (github.com/authzed/spicedb/internal/querysignals) - B/op",
+            "value": 16164,
+            "unit": "B/op",
+            "extra": "209022 times"
+          },
+          {
+            "name": "BenchmarkPlanningSignals/disabled (github.com/authzed/spicedb/internal/querysignals) - allocs/op",
+            "value": 224,
+            "unit": "allocs/op",
+            "extra": "209022 times"
+          },
+          {
+            "name": "BenchmarkPlanningSignals/empty (github.com/authzed/spicedb/internal/querysignals)",
+            "value": 29115,
+            "unit": "ns/op\t   16164 B/op\t     224 allocs/op",
+            "extra": "207650 times"
+          },
+          {
+            "name": "BenchmarkPlanningSignals/empty (github.com/authzed/spicedb/internal/querysignals) - ns/op",
+            "value": 29115,
+            "unit": "ns/op",
+            "extra": "207650 times"
+          },
+          {
+            "name": "BenchmarkPlanningSignals/empty (github.com/authzed/spicedb/internal/querysignals) - B/op",
+            "value": 16164,
+            "unit": "B/op",
+            "extra": "207650 times"
+          },
+          {
+            "name": "BenchmarkPlanningSignals/empty (github.com/authzed/spicedb/internal/querysignals) - allocs/op",
+            "value": 224,
+            "unit": "allocs/op",
+            "extra": "207650 times"
+          },
+          {
+            "name": "BenchmarkPlanningSignals/warm (github.com/authzed/spicedb/internal/querysignals)",
+            "value": 26806,
+            "unit": "ns/op\t   15913 B/op\t     198 allocs/op",
+            "extra": "224642 times"
+          },
+          {
+            "name": "BenchmarkPlanningSignals/warm (github.com/authzed/spicedb/internal/querysignals) - ns/op",
+            "value": 26806,
+            "unit": "ns/op",
+            "extra": "224642 times"
+          },
+          {
+            "name": "BenchmarkPlanningSignals/warm (github.com/authzed/spicedb/internal/querysignals) - B/op",
+            "value": 15913,
+            "unit": "B/op",
+            "extra": "224642 times"
+          },
+          {
+            "name": "BenchmarkPlanningSignals/warm (github.com/authzed/spicedb/internal/querysignals) - allocs/op",
+            "value": 198,
+            "unit": "allocs/op",
+            "extra": "224642 times"
+          },
+          {
+            "name": "BenchmarkLegacyEmptyAdvisor (github.com/authzed/spicedb/internal/querysignals)",
+            "value": 80.35,
+            "unit": "ns/op\t      48 B/op\t       1 allocs/op",
+            "extra": "74724487 times"
+          },
+          {
+            "name": "BenchmarkLegacyEmptyAdvisor (github.com/authzed/spicedb/internal/querysignals) - ns/op",
+            "value": 80.35,
+            "unit": "ns/op",
+            "extra": "74724487 times"
+          },
+          {
+            "name": "BenchmarkLegacyEmptyAdvisor (github.com/authzed/spicedb/internal/querysignals) - B/op",
+            "value": 48,
+            "unit": "B/op",
+            "extra": "74724487 times"
+          },
+          {
+            "name": "BenchmarkLegacyEmptyAdvisor (github.com/authzed/spicedb/internal/querysignals) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "74724487 times"
+          },
+          {
+            "name": "BenchmarkRecursiveShallowGraph (github.com/authzed/spicedb/pkg/query)",
+            "value": 4683,
+            "unit": "ns/op\t    3008 B/op\t      48 allocs/op",
+            "extra": "1289901 times"
+          },
+          {
+            "name": "BenchmarkRecursiveShallowGraph (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 4683,
+            "unit": "ns/op",
+            "extra": "1289901 times"
+          },
+          {
+            "name": "BenchmarkRecursiveShallowGraph (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 3008,
+            "unit": "B/op",
+            "extra": "1289901 times"
+          },
+          {
+            "name": "BenchmarkRecursiveShallowGraph (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 48,
+            "unit": "allocs/op",
+            "extra": "1289901 times"
+          },
+          {
+            "name": "BenchmarkRecursiveWideGraph (github.com/authzed/spicedb/pkg/query)",
+            "value": 19254,
+            "unit": "ns/op\t   13088 B/op\t     156 allocs/op",
+            "extra": "320394 times"
+          },
+          {
+            "name": "BenchmarkRecursiveWideGraph (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 19254,
+            "unit": "ns/op",
+            "extra": "320394 times"
+          },
+          {
+            "name": "BenchmarkRecursiveWideGraph (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 13088,
+            "unit": "B/op",
+            "extra": "320394 times"
+          },
+          {
+            "name": "BenchmarkRecursiveWideGraph (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 156,
+            "unit": "allocs/op",
+            "extra": "320394 times"
+          },
+          {
+            "name": "BenchmarkRecursiveDeepGraph (github.com/authzed/spicedb/pkg/query)",
+            "value": 16450,
+            "unit": "ns/op\t   10080 B/op\t     140 allocs/op",
+            "extra": "373726 times"
+          },
+          {
+            "name": "BenchmarkRecursiveDeepGraph (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 16450,
+            "unit": "ns/op",
+            "extra": "373726 times"
+          },
+          {
+            "name": "BenchmarkRecursiveDeepGraph (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 10080,
+            "unit": "B/op",
+            "extra": "373726 times"
+          },
+          {
+            "name": "BenchmarkRecursiveDeepGraph (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 140,
+            "unit": "allocs/op",
+            "extra": "373726 times"
+          },
+          {
+            "name": "BenchmarkRecursiveEmptyGraph (github.com/authzed/spicedb/pkg/query)",
+            "value": 1126,
+            "unit": "ns/op\t     704 B/op\t      16 allocs/op",
+            "extra": "5328033 times"
+          },
+          {
+            "name": "BenchmarkRecursiveEmptyGraph (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 1126,
+            "unit": "ns/op",
+            "extra": "5328033 times"
+          },
+          {
+            "name": "BenchmarkRecursiveEmptyGraph (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 704,
+            "unit": "B/op",
+            "extra": "5328033 times"
+          },
+          {
+            "name": "BenchmarkRecursiveEmptyGraph (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 16,
+            "unit": "allocs/op",
+            "extra": "5328033 times"
+          },
+          {
+            "name": "BenchmarkRecursiveSparseGraph (github.com/authzed/spicedb/pkg/query)",
+            "value": 19166,
+            "unit": "ns/op\t   13024 B/op\t     180 allocs/op",
+            "extra": "317163 times"
+          },
+          {
+            "name": "BenchmarkRecursiveSparseGraph (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 19166,
+            "unit": "ns/op",
+            "extra": "317163 times"
+          },
+          {
+            "name": "BenchmarkRecursiveSparseGraph (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 13024,
+            "unit": "B/op",
+            "extra": "317163 times"
+          },
+          {
+            "name": "BenchmarkRecursiveSparseGraph (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 180,
+            "unit": "allocs/op",
+            "extra": "317163 times"
+          },
+          {
+            "name": "BenchmarkRecursiveCyclicGraph (github.com/authzed/spicedb/pkg/query)",
+            "value": 4682,
+            "unit": "ns/op\t    3048 B/op\t      49 allocs/op",
+            "extra": "1282605 times"
+          },
+          {
+            "name": "BenchmarkRecursiveCyclicGraph (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 4682,
+            "unit": "ns/op",
+            "extra": "1282605 times"
+          },
+          {
+            "name": "BenchmarkRecursiveCyclicGraph (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 3048,
+            "unit": "B/op",
+            "extra": "1282605 times"
+          },
+          {
+            "name": "BenchmarkRecursiveCyclicGraph (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 49,
+            "unit": "allocs/op",
+            "extra": "1282605 times"
+          },
+          {
+            "name": "BenchmarkRecursiveIterResources (github.com/authzed/spicedb/pkg/query)",
+            "value": 3345,
+            "unit": "ns/op\t    2400 B/op\t      38 allocs/op",
+            "extra": "1688104 times"
+          },
+          {
+            "name": "BenchmarkRecursiveIterResources (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 3345,
+            "unit": "ns/op",
+            "extra": "1688104 times"
+          },
+          {
+            "name": "BenchmarkRecursiveIterResources (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 2400,
+            "unit": "B/op",
+            "extra": "1688104 times"
+          },
+          {
+            "name": "BenchmarkRecursiveIterResources (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 38,
+            "unit": "allocs/op",
+            "extra": "1688104 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=2 (github.com/authzed/spicedb/pkg/query)",
+            "value": 184.8,
+            "unit": "ns/op\t 422.00 MB/s\t        78.00 plan-bytes\t       0 B/op\t       0 allocs/op",
+            "extra": "32103079 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=2 (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 184.8,
+            "unit": "ns/op",
+            "extra": "32103079 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=2 (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 422,
+            "unit": "MB/s",
+            "extra": "32103079 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=2 (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 78,
+            "unit": "plan-bytes",
+            "extra": "32103079 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=2 (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "32103079 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=2 (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "32103079 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=8 (github.com/authzed/spicedb/pkg/query)",
+            "value": 639.5,
+            "unit": "ns/op\t 422.23 MB/s\t       270.0 plan-bytes\t       0 B/op\t       0 allocs/op",
+            "extra": "9254673 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=8 (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 639.5,
+            "unit": "ns/op",
+            "extra": "9254673 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=8 (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 422.23,
+            "unit": "MB/s",
+            "extra": "9254673 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=8 (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 270,
+            "unit": "plan-bytes",
+            "extra": "9254673 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=8 (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "9254673 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=8 (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "9254673 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=32 (github.com/authzed/spicedb/pkg/query)",
+            "value": 2452,
+            "unit": "ns/op\t 432.25 MB/s\t      1060 plan-bytes\t       0 B/op\t       0 allocs/op",
+            "extra": "2425587 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=32 (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 2452,
+            "unit": "ns/op",
+            "extra": "2425587 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=32 (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 432.25,
+            "unit": "MB/s",
+            "extra": "2425587 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=32 (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 1060,
+            "unit": "plan-bytes",
+            "extra": "2425587 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=32 (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "2425587 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=32 (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "2425587 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=128 (github.com/authzed/spicedb/pkg/query)",
+            "value": 9702,
+            "unit": "ns/op\t 438.78 MB/s\t      4257 plan-bytes\t       0 B/op\t       0 allocs/op",
+            "extra": "609248 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=128 (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 9702,
+            "unit": "ns/op",
+            "extra": "609248 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=128 (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 438.78,
+            "unit": "MB/s",
+            "extra": "609248 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=128 (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 4257,
+            "unit": "plan-bytes",
+            "extra": "609248 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=128 (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "609248 times"
+          },
+          {
+            "name": "BenchmarkSerializeUnion/subs=128 (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "609248 times"
+          },
+          {
+            "name": "BenchmarkSerializeArrow (github.com/authzed/spicedb/pkg/query)",
+            "value": 166.3,
+            "unit": "ns/op\t 541.20 MB/s\t        90.00 plan-bytes\t       0 B/op\t       0 allocs/op",
+            "extra": "35703942 times"
+          },
+          {
+            "name": "BenchmarkSerializeArrow (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 166.3,
+            "unit": "ns/op",
+            "extra": "35703942 times"
+          },
+          {
+            "name": "BenchmarkSerializeArrow (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 541.2,
+            "unit": "MB/s",
+            "extra": "35703942 times"
+          },
+          {
+            "name": "BenchmarkSerializeArrow (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 90,
+            "unit": "plan-bytes",
+            "extra": "35703942 times"
+          },
+          {
+            "name": "BenchmarkSerializeArrow (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "35703942 times"
+          },
+          {
+            "name": "BenchmarkSerializeArrow (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "35703942 times"
+          },
+          {
+            "name": "BenchmarkSerializeRecursive (github.com/authzed/spicedb/pkg/query)",
+            "value": 181.2,
+            "unit": "ns/op\t 446.98 MB/s\t        81.00 plan-bytes\t       0 B/op\t       0 allocs/op",
+            "extra": "33200242 times"
+          },
+          {
+            "name": "BenchmarkSerializeRecursive (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 181.2,
+            "unit": "ns/op",
+            "extra": "33200242 times"
+          },
+          {
+            "name": "BenchmarkSerializeRecursive (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 446.98,
+            "unit": "MB/s",
+            "extra": "33200242 times"
+          },
+          {
+            "name": "BenchmarkSerializeRecursive (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 81,
+            "unit": "plan-bytes",
+            "extra": "33200242 times"
+          },
+          {
+            "name": "BenchmarkSerializeRecursive (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "33200242 times"
+          },
+          {
+            "name": "BenchmarkSerializeRecursive (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "33200242 times"
+          },
+          {
+            "name": "BenchmarkSerializeRealistic (github.com/authzed/spicedb/pkg/query)",
+            "value": 340,
+            "unit": "ns/op\t 423.47 MB/s\t       144.0 plan-bytes\t       0 B/op\t       0 allocs/op",
+            "extra": "17663382 times"
+          },
+          {
+            "name": "BenchmarkSerializeRealistic (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 340,
+            "unit": "ns/op",
+            "extra": "17663382 times"
+          },
+          {
+            "name": "BenchmarkSerializeRealistic (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 423.47,
+            "unit": "MB/s",
+            "extra": "17663382 times"
+          },
+          {
+            "name": "BenchmarkSerializeRealistic (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 144,
+            "unit": "plan-bytes",
+            "extra": "17663382 times"
+          },
+          {
+            "name": "BenchmarkSerializeRealistic (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "17663382 times"
+          },
+          {
+            "name": "BenchmarkSerializeRealistic (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "17663382 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=2 (github.com/authzed/spicedb/pkg/query)",
+            "value": 867,
+            "unit": "ns/op\t  89.96 MB/s\t        78.00 plan-bytes\t     336 B/op\t      30 allocs/op",
+            "extra": "6930592 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=2 (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 867,
+            "unit": "ns/op",
+            "extra": "6930592 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=2 (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 89.96,
+            "unit": "MB/s",
+            "extra": "6930592 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=2 (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 78,
+            "unit": "plan-bytes",
+            "extra": "6930592 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=2 (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 336,
+            "unit": "B/op",
+            "extra": "6930592 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=2 (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 30,
+            "unit": "allocs/op",
+            "extra": "6930592 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=8 (github.com/authzed/spicedb/pkg/query)",
+            "value": 2777,
+            "unit": "ns/op\t  97.23 MB/s\t       270.0 plan-bytes\t     912 B/op\t     102 allocs/op",
+            "extra": "2162794 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=8 (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 2777,
+            "unit": "ns/op",
+            "extra": "2162794 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=8 (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 97.23,
+            "unit": "MB/s",
+            "extra": "2162794 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=8 (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 270,
+            "unit": "plan-bytes",
+            "extra": "2162794 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=8 (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 912,
+            "unit": "B/op",
+            "extra": "2162794 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=8 (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 102,
+            "unit": "allocs/op",
+            "extra": "2162794 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=32 (github.com/authzed/spicedb/pkg/query)",
+            "value": 10554,
+            "unit": "ns/op\t 100.44 MB/s\t      1060 plan-bytes\t    3392 B/op\t     390 allocs/op",
+            "extra": "569094 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=32 (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 10554,
+            "unit": "ns/op",
+            "extra": "569094 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=32 (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 100.44,
+            "unit": "MB/s",
+            "extra": "569094 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=32 (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 1060,
+            "unit": "plan-bytes",
+            "extra": "569094 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=32 (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 3392,
+            "unit": "B/op",
+            "extra": "569094 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=32 (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 390,
+            "unit": "allocs/op",
+            "extra": "569094 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=128 (github.com/authzed/spicedb/pkg/query)",
+            "value": 41573,
+            "unit": "ns/op\t 102.40 MB/s\t      4257 plan-bytes\t   13632 B/op\t    1542 allocs/op",
+            "extra": "144782 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=128 (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 41573,
+            "unit": "ns/op",
+            "extra": "144782 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=128 (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 102.4,
+            "unit": "MB/s",
+            "extra": "144782 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=128 (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 4257,
+            "unit": "plan-bytes",
+            "extra": "144782 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=128 (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 13632,
+            "unit": "B/op",
+            "extra": "144782 times"
+          },
+          {
+            "name": "BenchmarkDeserializeUnion/subs=128 (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 1542,
+            "unit": "allocs/op",
+            "extra": "144782 times"
+          },
+          {
+            "name": "BenchmarkDeserializeArrow (github.com/authzed/spicedb/pkg/query)",
+            "value": 918.9,
+            "unit": "ns/op\t  97.95 MB/s\t        90.00 plan-bytes\t     384 B/op\t      30 allocs/op",
+            "extra": "6462649 times"
+          },
+          {
+            "name": "BenchmarkDeserializeArrow (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 918.9,
+            "unit": "ns/op",
+            "extra": "6462649 times"
+          },
+          {
+            "name": "BenchmarkDeserializeArrow (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 97.95,
+            "unit": "MB/s",
+            "extra": "6462649 times"
+          },
+          {
+            "name": "BenchmarkDeserializeArrow (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 90,
+            "unit": "plan-bytes",
+            "extra": "6462649 times"
+          },
+          {
+            "name": "BenchmarkDeserializeArrow (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 384,
+            "unit": "B/op",
+            "extra": "6462649 times"
+          },
+          {
+            "name": "BenchmarkDeserializeArrow (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 30,
+            "unit": "allocs/op",
+            "extra": "6462649 times"
+          },
+          {
+            "name": "BenchmarkDeserializeRecursive (github.com/authzed/spicedb/pkg/query)",
+            "value": 947.7,
+            "unit": "ns/op\t  85.47 MB/s\t        81.00 plan-bytes\t     496 B/op\t      28 allocs/op",
+            "extra": "6574890 times"
+          },
+          {
+            "name": "BenchmarkDeserializeRecursive (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 947.7,
+            "unit": "ns/op",
+            "extra": "6574890 times"
+          },
+          {
+            "name": "BenchmarkDeserializeRecursive (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 85.47,
+            "unit": "MB/s",
+            "extra": "6574890 times"
+          },
+          {
+            "name": "BenchmarkDeserializeRecursive (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 81,
+            "unit": "plan-bytes",
+            "extra": "6574890 times"
+          },
+          {
+            "name": "BenchmarkDeserializeRecursive (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 496,
+            "unit": "B/op",
+            "extra": "6574890 times"
+          },
+          {
+            "name": "BenchmarkDeserializeRecursive (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 28,
+            "unit": "allocs/op",
+            "extra": "6574890 times"
+          },
+          {
+            "name": "BenchmarkDeserializeRealistic (github.com/authzed/spicedb/pkg/query)",
+            "value": 1685,
+            "unit": "ns/op\t  85.48 MB/s\t       144.0 plan-bytes\t     592 B/op\t      57 allocs/op",
+            "extra": "3543915 times"
+          },
+          {
+            "name": "BenchmarkDeserializeRealistic (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 1685,
+            "unit": "ns/op",
+            "extra": "3543915 times"
+          },
+          {
+            "name": "BenchmarkDeserializeRealistic (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 85.48,
+            "unit": "MB/s",
+            "extra": "3543915 times"
+          },
+          {
+            "name": "BenchmarkDeserializeRealistic (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 144,
+            "unit": "plan-bytes",
+            "extra": "3543915 times"
+          },
+          {
+            "name": "BenchmarkDeserializeRealistic (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 592,
+            "unit": "B/op",
+            "extra": "3543915 times"
+          },
+          {
+            "name": "BenchmarkDeserializeRealistic (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 57,
+            "unit": "allocs/op",
+            "extra": "3543915 times"
+          },
+          {
+            "name": "BenchmarkRoundTrip (github.com/authzed/spicedb/pkg/query)",
+            "value": 1882,
+            "unit": "ns/op\t  73.86 MB/s\t       139.0 plan-bytes\t     464 B/op\t      53 allocs/op",
+            "extra": "3237259 times"
+          },
+          {
+            "name": "BenchmarkRoundTrip (github.com/authzed/spicedb/pkg/query) - ns/op",
+            "value": 1882,
+            "unit": "ns/op",
+            "extra": "3237259 times"
+          },
+          {
+            "name": "BenchmarkRoundTrip (github.com/authzed/spicedb/pkg/query) - MB/s",
+            "value": 73.86,
+            "unit": "MB/s",
+            "extra": "3237259 times"
+          },
+          {
+            "name": "BenchmarkRoundTrip (github.com/authzed/spicedb/pkg/query) - plan-bytes",
+            "value": 139,
+            "unit": "plan-bytes",
+            "extra": "3237259 times"
+          },
+          {
+            "name": "BenchmarkRoundTrip (github.com/authzed/spicedb/pkg/query) - B/op",
+            "value": 464,
+            "unit": "B/op",
+            "extra": "3237259 times"
+          },
+          {
+            "name": "BenchmarkRoundTrip (github.com/authzed/spicedb/pkg/query) - allocs/op",
+            "value": 53,
+            "unit": "allocs/op",
+            "extra": "3237259 times"
+          },
+          {
+            "name": "BenchmarkCheck/DeepArrow/advised (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 231454,
+            "unit": "ns/op\t  126898 B/op\t    3563 allocs/op",
+            "extra": "25840 times"
+          },
+          {
+            "name": "BenchmarkCheck/DeepArrow/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 231454,
+            "unit": "ns/op",
+            "extra": "25840 times"
+          },
+          {
+            "name": "BenchmarkCheck/DeepArrow/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 126898,
+            "unit": "B/op",
+            "extra": "25840 times"
+          },
+          {
+            "name": "BenchmarkCheck/DeepArrow/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 3563,
+            "unit": "allocs/op",
+            "extra": "25840 times"
+          },
+          {
+            "name": "BenchmarkCheck/WideArrow/advised (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 130485,
+            "unit": "ns/op\t    4904 B/op\t     135 allocs/op",
+            "extra": "46180 times"
+          },
+          {
+            "name": "BenchmarkCheck/WideArrow/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 130485,
+            "unit": "ns/op",
+            "extra": "46180 times"
+          },
+          {
+            "name": "BenchmarkCheck/WideArrow/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 4904,
+            "unit": "B/op",
+            "extra": "46180 times"
+          },
+          {
+            "name": "BenchmarkCheck/WideArrow/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 135,
+            "unit": "allocs/op",
+            "extra": "46180 times"
+          },
+          {
+            "name": "BenchmarkCheck/DoubleWideArrow/advised (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 785728,
+            "unit": "ns/op\t    9184 B/op\t     224 allocs/op",
+            "extra": "9082 times"
+          },
+          {
+            "name": "BenchmarkCheck/DoubleWideArrow/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 785728,
+            "unit": "ns/op",
+            "extra": "9082 times"
+          },
+          {
+            "name": "BenchmarkCheck/DoubleWideArrow/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 9184,
+            "unit": "B/op",
+            "extra": "9082 times"
+          },
+          {
+            "name": "BenchmarkCheck/DoubleWideArrow/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 224,
+            "unit": "allocs/op",
+            "extra": "9082 times"
+          },
+          {
+            "name": "BenchmarkCheck/ShareWith/advised (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 44259,
+            "unit": "ns/op\t   25144 B/op\t     716 allocs/op",
+            "extra": "136491 times"
+          },
+          {
+            "name": "BenchmarkCheck/ShareWith/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 44259,
+            "unit": "ns/op",
+            "extra": "136491 times"
+          },
+          {
+            "name": "BenchmarkCheck/ShareWith/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 25144,
+            "unit": "B/op",
+            "extra": "136491 times"
+          },
+          {
+            "name": "BenchmarkCheck/ShareWith/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 716,
+            "unit": "allocs/op",
+            "extra": "136491 times"
+          },
+          {
+            "name": "BenchmarkCheck/LookupIntersection/advised (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 35092,
+            "unit": "ns/op\t    6664 B/op\t     224 allocs/op",
+            "extra": "169375 times"
+          },
+          {
+            "name": "BenchmarkCheck/LookupIntersection/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 35092,
+            "unit": "ns/op",
+            "extra": "169375 times"
+          },
+          {
+            "name": "BenchmarkCheck/LookupIntersection/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 6664,
+            "unit": "B/op",
+            "extra": "169375 times"
+          },
+          {
+            "name": "BenchmarkCheck/LookupIntersection/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 224,
+            "unit": "allocs/op",
+            "extra": "169375 times"
+          },
+          {
+            "name": "BenchmarkLookupResources/LookupIntersection/advised (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 1124433,
+            "unit": "ns/op\t  754087 B/op\t    5385 allocs/op",
+            "extra": "5331 times"
+          },
+          {
+            "name": "BenchmarkLookupResources/LookupIntersection/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 1124433,
+            "unit": "ns/op",
+            "extra": "5331 times"
+          },
+          {
+            "name": "BenchmarkLookupResources/LookupIntersection/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 754087,
+            "unit": "B/op",
+            "extra": "5331 times"
+          },
+          {
+            "name": "BenchmarkLookupResources/LookupIntersection/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 5385,
+            "unit": "allocs/op",
+            "extra": "5331 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjects/LookupIntersection/advised (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 42107,
+            "unit": "ns/op\t   10696 B/op\t     304 allocs/op",
+            "extra": "143676 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjects/LookupIntersection/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 42107,
+            "unit": "ns/op",
+            "extra": "143676 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjects/LookupIntersection/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 10696,
+            "unit": "B/op",
+            "extra": "143676 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjects/LookupIntersection/advised (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 304,
+            "unit": "allocs/op",
+            "extra": "143676 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/0 (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 60501,
+            "unit": "ns/op\t   32088 B/op\t     691 allocs/op",
+            "extra": "98852 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/0 (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 60501,
+            "unit": "ns/op",
+            "extra": "98852 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/0 (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 32088,
+            "unit": "B/op",
+            "extra": "98852 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/0 (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 691,
+            "unit": "allocs/op",
+            "extra": "98852 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/1 (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 62998,
+            "unit": "ns/op\t   34192 B/op\t     716 allocs/op",
+            "extra": "95253 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/1 (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 62998,
+            "unit": "ns/op",
+            "extra": "95253 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/1 (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 34192,
+            "unit": "B/op",
+            "extra": "95253 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/1 (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 716,
+            "unit": "allocs/op",
+            "extra": "95253 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/10 (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 68081,
+            "unit": "ns/op\t   36112 B/op\t     731 allocs/op",
+            "extra": "88064 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/10 (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 68081,
+            "unit": "ns/op",
+            "extra": "88064 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/10 (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 36112,
+            "unit": "B/op",
+            "extra": "88064 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/10 (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 731,
+            "unit": "allocs/op",
+            "extra": "88064 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/100 (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 114286,
+            "unit": "ns/op\t   58912 B/op\t     834 allocs/op",
+            "extra": "52437 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/100 (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 114286,
+            "unit": "ns/op",
+            "extra": "52437 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/100 (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 58912,
+            "unit": "B/op",
+            "extra": "52437 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/100 (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 834,
+            "unit": "allocs/op",
+            "extra": "52437 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/1000 (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 673763,
+            "unit": "ns/op\t  364128 B/op\t    1757 allocs/op",
+            "extra": "8516 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/1000 (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 673763,
+            "unit": "ns/op",
+            "extra": "8516 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/1000 (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 364128,
+            "unit": "B/op",
+            "extra": "8516 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/1000 (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 1757,
+            "unit": "allocs/op",
+            "extra": "8516 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/5000 (github.com/authzed/spicedb/pkg/query/benchmarks)",
+            "value": 4151644,
+            "unit": "ns/op\t 1468960 B/op\t    5809 allocs/op",
+            "extra": "1431 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/5000 (github.com/authzed/spicedb/pkg/query/benchmarks) - ns/op",
+            "value": 4151644,
+            "unit": "ns/op",
+            "extra": "1431 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/5000 (github.com/authzed/spicedb/pkg/query/benchmarks) - B/op",
+            "value": 1468960,
+            "unit": "B/op",
+            "extra": "1431 times"
+          },
+          {
+            "name": "BenchmarkLookupSubjectsWildcardExclusion/5000 (github.com/authzed/spicedb/pkg/query/benchmarks) - allocs/op",
+            "value": 5809,
+            "unit": "allocs/op",
+            "extra": "1431 times"
+          },
+          {
+            "name": "BenchmarkSignalLookup/snapshot (github.com/authzed/spicedb/pkg/query/signals)",
+            "value": 1490,
+            "unit": "ns/op\t     600 B/op\t      23 allocs/op",
+            "extra": "3941830 times"
+          },
+          {
+            "name": "BenchmarkSignalLookup/snapshot (github.com/authzed/spicedb/pkg/query/signals) - ns/op",
+            "value": 1490,
+            "unit": "ns/op",
+            "extra": "3941830 times"
+          },
+          {
+            "name": "BenchmarkSignalLookup/snapshot (github.com/authzed/spicedb/pkg/query/signals) - B/op",
+            "value": 600,
+            "unit": "B/op",
+            "extra": "3941830 times"
+          },
+          {
+            "name": "BenchmarkSignalLookup/snapshot (github.com/authzed/spicedb/pkg/query/signals) - allocs/op",
+            "value": 23,
+            "unit": "allocs/op",
+            "extra": "3941830 times"
+          },
+          {
+            "name": "BenchmarkSignalLookup/memoized (github.com/authzed/spicedb/pkg/query/signals)",
+            "value": 803.1,
+            "unit": "ns/op\t     216 B/op\t      12 allocs/op",
+            "extra": "7472316 times"
+          },
+          {
+            "name": "BenchmarkSignalLookup/memoized (github.com/authzed/spicedb/pkg/query/signals) - ns/op",
+            "value": 803.1,
+            "unit": "ns/op",
+            "extra": "7472316 times"
+          },
+          {
+            "name": "BenchmarkSignalLookup/memoized (github.com/authzed/spicedb/pkg/query/signals) - B/op",
+            "value": 216,
+            "unit": "B/op",
+            "extra": "7472316 times"
+          },
+          {
+            "name": "BenchmarkSignalLookup/memoized (github.com/authzed/spicedb/pkg/query/signals) - allocs/op",
+            "value": 12,
+            "unit": "allocs/op",
+            "extra": "7472316 times"
+          },
+          {
+            "name": "BenchmarkSchemaBinding (github.com/authzed/spicedb/pkg/query/signals)",
+            "value": 201.9,
+            "unit": "ns/op\t      48 B/op\t       1 allocs/op",
+            "extra": "29834545 times"
+          },
+          {
+            "name": "BenchmarkSchemaBinding (github.com/authzed/spicedb/pkg/query/signals) - ns/op",
+            "value": 201.9,
+            "unit": "ns/op",
+            "extra": "29834545 times"
+          },
+          {
+            "name": "BenchmarkSchemaBinding (github.com/authzed/spicedb/pkg/query/signals) - B/op",
+            "value": 48,
+            "unit": "B/op",
+            "extra": "29834545 times"
+          },
+          {
+            "name": "BenchmarkSchemaBinding (github.com/authzed/spicedb/pkg/query/signals) - allocs/op",
+            "value": 1,
+            "unit": "allocs/op",
+            "extra": "29834545 times"
+          },
+          {
+            "name": "BenchmarkColdSchemaTransfer (github.com/authzed/spicedb/pkg/query/signals)",
+            "value": 10398,
+            "unit": "ns/op\t    1840 B/op\t      32 allocs/op",
+            "extra": "640159 times"
+          },
+          {
+            "name": "BenchmarkColdSchemaTransfer (github.com/authzed/spicedb/pkg/query/signals) - ns/op",
+            "value": 10398,
+            "unit": "ns/op",
+            "extra": "640159 times"
+          },
+          {
+            "name": "BenchmarkColdSchemaTransfer (github.com/authzed/spicedb/pkg/query/signals) - B/op",
+            "value": 1840,
+            "unit": "B/op",
+            "extra": "640159 times"
+          },
+          {
+            "name": "BenchmarkColdSchemaTransfer (github.com/authzed/spicedb/pkg/query/signals) - allocs/op",
+            "value": 32,
+            "unit": "allocs/op",
+            "extra": "640159 times"
+          },
+          {
+            "name": "BenchmarkRelationsReferencing (github.com/authzed/spicedb/pkg/schema)",
+            "value": 22.41,
+            "unit": "ns/op\t       0 B/op\t       0 allocs/op",
+            "extra": "00000270214603 times"
+          },
+          {
+            "name": "BenchmarkRelationsReferencing (github.com/authzed/spicedb/pkg/schema) - ns/op",
+            "value": 22.41,
+            "unit": "ns/op",
+            "extra": "00000270214603 times"
+          },
+          {
+            "name": "BenchmarkRelationsReferencing (github.com/authzed/spicedb/pkg/schema) - B/op",
+            "value": 0,
+            "unit": "B/op",
+            "extra": "00000270214603 times"
+          },
+          {
+            "name": "BenchmarkRelationsReferencing (github.com/authzed/spicedb/pkg/schema) - allocs/op",
+            "value": 0,
+            "unit": "allocs/op",
+            "extra": "00000270214603 times"
           }
         ]
       }
