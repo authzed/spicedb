@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -28,7 +29,7 @@ type strictReaderQueryFuncs struct {
 }
 
 // batchSender sends a batch of statements over a single connection.
-// *pgx.Conn, *pgxpool.Pool and pgxcommon.ConnPooler all implement it.
+// *pgx.Conn and *pgxpool.Pool implement it.
 type batchSender interface {
 	SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults
 }
@@ -94,7 +95,7 @@ func (srqf strictReaderQueryFuncs) checkFirstTxID() (uint64, bool) {
 // If the guard raises, Postgres skips the read.
 func (srqf strictReaderQueryFuncs) checkThenRead(ctx context.Context, txID uint64, sql string, args []any, read func(pgx.BatchResults) error) (err error) {
 	batch := &pgx.Batch{}
-	batch.Queue("SELECT " + srqf.revision.snapshot.replicaRevisionCheckFirstExpression(txID))
+	batch.Queue(replicaCheckFirstGuardSQL, srqf.revision.snapshot.replicaCheckFirstGuardArgs(txID)...)
 	batch.Queue(sql, args...)
 
 	// Closing the batch returns its connection to the pool, so it must run even
@@ -199,11 +200,12 @@ func (s pgSnapshot) replicaRevisionGuardExpression() string {
 	)
 }
 
-// replicaRevisionCheckFirstExpression is the guard checkThenRead runs before
-// the read, for a revision whose own transaction is txID. It passes when
-// either:
+// replicaCheckFirstGuardSQL is the guard checkThenRead runs before the read.
+// Given replicaCheckFirstGuardArgs for a revision whose own transaction is
+// txID, it passes when either:
 //
-//   - replicaContainsRevisionPredicate holds, or
+//   - the replica's snapshot contains the revision (see
+//     replicaContainsRevisionPredicate), or
 //   - the replica reports txID committed. Everything visible in the revision
 //     committed on the primary before txID did, so its commit record comes
 //     earlier in the WAL, and the replica replays the WAL in order. A standby
@@ -222,14 +224,37 @@ func (s pgSnapshot) replicaRevisionGuardExpression() string {
 // This must not run inside the reading statement: that statement's snapshot is
 // taken before pg_xact_status runs, so the replica could replay txID in between
 // and the read would miss it.
-func (s pgSnapshot) replicaRevisionCheckFirstExpression(txID uint64) string {
-	return fmt.Sprintf(
-		`CASE WHEN %s THEN true `+
-			`WHEN pg_xact_status('%d'::xid8) = 'committed' THEN true `+
-			`ELSE ('replica missing revision (replica snapshot ' || pg_current_snapshot()::text || `+
-			`' does not contain revision %s)')::boolean END`,
-		s.replicaContainsRevisionPredicate(), txID, s.String(),
-	)
+//
+// The revision is bound as parameters so the text is the same for every
+// revision. Under pgx's cache_statement and cache_describe query exec modes, a
+// batch first prepares or describes each statement whose text the connection
+// has not cached, in a round trip of its own, and cache_statement also keeps a
+// prepared statement per distinct text. Revision literals in the text would
+// pay that on nearly every read.
+var replicaCheckFirstGuardSQL = `SELECT CASE WHEN ` +
+	replicaContainsPredicate("$1::xid8", "$2::xid8", "$3::xid8[]") + ` THEN true ` +
+	`WHEN pg_xact_status($4::xid8) = 'committed' THEN true ` +
+	`ELSE ('replica missing revision (replica snapshot ' || pg_current_snapshot()::text || ` +
+	`' does not contain revision ' || $5::text || ')')::boolean END`
+
+// replicaCheckFirstGuardArgs returns the parameters of replicaCheckFirstGuardSQL
+// for a read at s whose own transaction is txID. They are strings, so pgx sends
+// them as text in every query exec mode, including exec, where it does not ask
+// Postgres for the parameter types first, and Postgres parses them as the types
+// the guard casts them to.
+func (s pgSnapshot) replicaCheckFirstGuardArgs(txID uint64) []any {
+	revisionXip := make([]string, 0, len(s.xipList))
+	for _, xip := range s.xipList {
+		revisionXip = append(revisionXip, strconv.FormatUint(xip, 10))
+	}
+
+	return []any{
+		strconv.FormatUint(s.committedFrontier(), 10),
+		strconv.FormatUint(s.xmax, 10),
+		"{" + strings.Join(revisionXip, ",") + "}",
+		strconv.FormatUint(txID, 10),
+		s.String(),
+	}
 }
 
 // replicaContainsRevisionPredicate returns a SQL boolean expression, to be
@@ -259,14 +284,25 @@ func (s pgSnapshot) replicaContainsRevisionPredicate() string {
 		revisionXip = append(revisionXip, fmt.Sprintf("'%d'::xid8", xip))
 	}
 
+	return replicaContainsPredicate(
+		fmt.Sprintf("'%d'::xid8", s.committedFrontier()),
+		fmt.Sprintf("'%d'::xid8", s.xmax),
+		fmt.Sprintf("ARRAY[%s]::xid8[]", strings.Join(revisionXip, ", ")),
+	)
+}
+
+// replicaContainsPredicate builds replicaContainsRevisionPredicate from SQL
+// expressions for the revision's committed frontier, xmax and in-progress list:
+// literals for the inline guard, parameters for replicaCheckFirstGuardSQL.
+func replicaContainsPredicate(committedFrontier, xmax, xipList string) string {
 	return fmt.Sprintf(
-		`(pg_snapshot_xmin(pg_current_snapshot()) >= '%d'::xid8 `+
+		`(pg_snapshot_xmin(pg_current_snapshot()) >= %[1]s `+
 			`OR (EXISTS (SELECT 1 FROM pg_snapshot_xip(pg_current_snapshot())) `+
-			`AND pg_snapshot_xmax(pg_current_snapshot()) >= '%d'::xid8 `+
+			`AND pg_snapshot_xmax(pg_current_snapshot()) >= %[2]s `+
 			`AND NOT EXISTS (`+
 			`SELECT 1 FROM pg_snapshot_xip(pg_current_snapshot()) AS replica_xip `+
-			`WHERE replica_xip < '%d'::xid8 AND replica_xip <> ALL (ARRAY[%s]::xid8[]))))`,
-		s.committedFrontier(), s.xmax, s.xmax, strings.Join(revisionXip, ", "),
+			`WHERE replica_xip < %[2]s AND replica_xip <> ALL (%[3]s))))`,
+		committedFrontier, xmax, xipList,
 	)
 }
 
