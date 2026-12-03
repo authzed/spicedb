@@ -422,6 +422,10 @@ func AllWithExceptions(t *testing.T, tester DatastoreTester, except Categories, 
 		t.Run("TestStoredSchemaConcurrentSchemaWins", runner(tester, StoredSchemaConcurrentSchemaWinsTest))
 		t.Run("TestStoredSchemaWriteSucceedsUnderRelWriteTraffic", runner(tester, StoredSchemaWriteSucceedsUnderRelWriteTrafficTest))
 	}
+	t.Run("TestCreatedRelationshipsReader", runner(tester, CreatedRelationshipsReaderTest))
+	if !except.ConcurrentWrite() {
+		t.Run("TestCreatedRelationshipsBaselineInFlight", runner(tester, CreatedRelationshipsBaselineInFlightTest))
+	}
 	t.Run("TestHeadRevisionSchemaHash", runner(tester, HeadRevisionSchemaHashTest))
 	t.Run("TestOptimizedRevisionSchemaHash", runner(tester, OptimizedRevisionSchemaHashTest))
 	t.Run("TestOptimizedRevisionSchemaHashAfterRevert", runner(tester, OptimizedRevisionSchemaHashAfterRevertTest))

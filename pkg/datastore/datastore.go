@@ -988,16 +988,24 @@ type RelationshipQuerier interface {
 // relationships created after a revision. Use UnwrapAs to find it behind wrapping proxies.
 //
 // A schema write uses it to check, under the schema lock, only the relationships created since
-// it checked all relationships at a snapshot. That is correct only if, once a transaction holds
-// the schema hash lock exclusively, no relationship write carrying the old schema hash can commit
-// until that transaction does. Implement it only for datastores whose schema hash lock blocks
-// such writes (Postgres and MySQL), not for those that rely on serializable conflict detection
-// instead (CRDB).
+// it checked all relationships at a baseline revision. That is correct only if, once a
+// transaction holds the schema hash lock exclusively, no relationship write carrying the old
+// schema hash can commit until that transaction does. Implement it only for datastores whose
+// schema hash lock blocks such writes (Postgres and MySQL), not for those that rely on
+// serializable conflict detection instead (CRDB).
 type CreatedRelationshipsReader interface {
+	// CreatedRelationshipsBaseline returns a revision, and the schema hash at it, such that
+	// every relationship not visible at the revision was created by a transaction that the
+	// revision does not include, which RelationshipsCreatedAfter returns. The head revision is
+	// one where revisions are exact snapshots (Postgres), but not where a transaction below the
+	// head revision can still be in flight (MySQL). It returns NoRevision and no schema hash if
+	// there is no schema hash.
+	CreatedRelationshipsBaseline(ctx context.Context) (RevisionWithSchemaHash, error)
+
 	// RelationshipsCreatedAfter returns a querier over the live, unexpired relationships created
-	// by transactions that the given revision does not include. Each query reads the primary as
-	// of the query, not at a snapshot, so it sees writes that the snapshot of a transaction open
-	// during the query does not.
+	// by transactions that the given revision, from CreatedRelationshipsBaseline, does not
+	// include. Each query reads the primary as of the query, not at a snapshot, so it sees
+	// writes that the snapshot of a transaction open during the query does not.
 	RelationshipsCreatedAfter(revision Revision) (RelationshipQuerier, error)
 }
 

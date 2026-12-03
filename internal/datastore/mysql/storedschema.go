@@ -36,9 +36,25 @@ func (mr *mysqlReader) ReadStoredSchema(ctx context.Context) (*datastore.ReadOnl
 // exclusive=false acquires FOR SHARE (relationship writes): holds a shared lock until commit,
 // so schema writes (FOR UPDATE) are blocked until all in-flight rel writes release, guaranteeing
 // no relationship write commits against a schema it was not validated against.
-func assertSchemaHash(ctx context.Context, rwt *mysqlReadWriteTXN, expectedHash string, exclusive bool) error {
+//
+// ReadWriteTx calls it before allocating the transaction's ID, so that every transaction that
+// holds an ID and checks the schema hash also holds the lock: see CreatedRelationshipsBaseline.
+func assertSchemaHash(ctx context.Context, tx *sql.Tx, schemaRevisionTableName string, expectedHash string, exclusive bool) error {
+	storedHash, err := lockSchemaHash(ctx, tx, schemaRevisionTableName, exclusive)
+	if err != nil {
+		return err
+	}
+	if string(storedHash) != expectedHash {
+		return datastore.ErrSchemaHashPreconditionFailed
+	}
+	return nil
+}
+
+// lockSchemaHash reads the live schema hash and locks its row until tx ends: exclusively (FOR
+// UPDATE) or shared (FOR SHARE). It returns ErrSchemaNotFound if there is no live schema hash.
+func lockSchemaHash(ctx context.Context, tx *sql.Tx, schemaRevisionTableName string, exclusive bool) ([]byte, error) {
 	q := sb.Select("hash").
-		From(rwt.schemaRevisionTableName).
+		From(schemaRevisionTableName).
 		Where(sq.Eq{colName: schemaRevisionName}).
 		Where(sq.Eq{colDeletedTxn: liveDeletedTxnID})
 	if exclusive {
@@ -48,20 +64,17 @@ func assertSchemaHash(ctx context.Context, rwt *mysqlReadWriteTXN, expectedHash 
 	}
 	query, args, err := q.ToSql()
 	if err != nil {
-		return fmt.Errorf("failed to build schema hash precondition query: %w", err)
+		return nil, fmt.Errorf("failed to build schema hash precondition query: %w", err)
 	}
 
 	var storedHash []byte
-	if err := rwt.tx.QueryRowContext(ctx, query, args...).Scan(&storedHash); err != nil {
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&storedHash); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return datastore.ErrSchemaNotFound
+			return nil, datastore.ErrSchemaNotFound
 		}
-		return fmt.Errorf("failed to check schema hash precondition: %w", err)
+		return nil, fmt.Errorf("failed to check schema hash precondition: %w", err)
 	}
-	if string(storedHash) != expectedHash {
-		return datastore.ErrSchemaHashPreconditionFailed
-	}
-	return nil
+	return storedHash, nil
 }
 
 // WriteStoredSchema writes the unified stored schema to the MySQL schema table.

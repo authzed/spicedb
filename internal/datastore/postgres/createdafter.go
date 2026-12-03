@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"context"
 	"fmt"
 
 	sq "github.com/Masterminds/squirrel"
@@ -13,6 +14,13 @@ import (
 )
 
 var _ datastore.CreatedRelationshipsReader = (*pgDatastore)(nil)
+
+// CreatedRelationshipsBaseline implements datastore.CreatedRelationshipsReader. A Postgres
+// revision is a snapshot, which says exactly which transactions it includes, so the head revision
+// is a baseline.
+func (pgd *pgDatastore) CreatedRelationshipsBaseline(ctx context.Context) (datastore.RevisionWithSchemaHash, error) {
+	return pgd.HeadRevision(ctx)
+}
 
 // RelationshipsCreatedAfter implements datastore.CreatedRelationshipsReader.
 //

@@ -4,9 +4,11 @@ package integrationtesting_test
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
+	_ "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -33,20 +35,27 @@ import (
 // committed, and then waits for the lock (FOR UPDATE). The relationship write then commits, and
 // the schema write must find the relationship under the lock.
 func TestWriteSchemaCatchesRelationshipWrittenWhileWaitingForLock(t *testing.T) {
-	for _, relaxed := range []bool{false, true} {
-		name := "serializable"
-		if relaxed {
-			name = "repeatable-read"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		engine  string
+		relaxed bool
+	}{
+		{"postgres-serializable", "postgres", false},
+		{"postgres-repeatable-read", "postgres", true},
+		// On MySQL, the schema write's precheck waits for the relationship write to take its
+		// baseline revision, so it finds the relationship before taking the lock to write.
+		{"mysql", "mysql", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 
-			b := testdatastore.RunDatastoreEngine(t, "postgres")
+			b := testdatastore.RunDatastoreEngine(t, tc.engine)
 			var uri string
-			initFunc := config.DatastoreConfigInitFunc(t,
-				dsconfig.WithRelaxedIsolationLevel(relaxed),
-				dsconfig.WithWriteAcquisitionTimeout(5*time.Second),
-			)
+			opts := []dsconfig.ConfigOption{dsconfig.WithWriteAcquisitionTimeout(5 * time.Second)}
+			if tc.relaxed {
+				opts = append(opts, dsconfig.WithRelaxedIsolationLevel(true))
+			}
+			initFunc := config.DatastoreConfigInitFunc(t, opts...)
 			ds := b.NewDatastore(t, func(engine, u string) datastore.Datastore {
 				uri = u
 				return initFunc(engine, u)
@@ -93,18 +102,9 @@ func TestWriteSchemaCatchesRelationshipWrittenWhileWaitingForLock(t *testing.T) 
 				schemaWriteDone <- err
 			}()
 
-			// Wait for the schema write to be waiting for the lock, which is after its checks at a
-			// snapshot.
-			monitor, err := pgx.Connect(ctx, uri)
-			require.NoError(t, err)
-			t.Cleanup(func() { _ = monitor.Close(context.Background()) })
-			require.Eventually(t, func() bool {
-				var waiting int
-				require.NoError(t, monitor.QueryRow(ctx, `
-					SELECT count(*) FROM pg_stat_activity
-					WHERE wait_event_type = 'Lock' AND query LIKE '%schema_revision%FOR UPDATE%'`).Scan(&waiting))
-				return waiting > 0
-			}, 10*time.Second, 10*time.Millisecond, "the schema write did not wait for the schema lock")
+			// Wait for the schema write to be waiting for the lock.
+			waitingForLock := lockWaitMonitor(t, tc.engine, uri)
+			require.Eventually(t, waitingForLock, 10*time.Second, 10*time.Millisecond, "the schema write did not wait for the schema lock")
 
 			close(releaseRelWrite)
 			require.NoError(t, <-relWriteDone)
@@ -118,5 +118,40 @@ func TestWriteSchemaCatchesRelationshipWrittenWhileWaitingForLock(t *testing.T) 
 				t.Fatal("the schema write did not finish")
 			}
 		})
+	}
+}
+
+// lockWaitMonitor returns a function that reports whether a transaction is waiting for the schema
+// hash lock (FOR UPDATE). On MySQL, information_schema.innodb_trx does not report the wait, so
+// it looks for the statement in the process list instead: with a relationship write holding the
+// lock, a FOR UPDATE that is executing is waiting.
+func lockWaitMonitor(t *testing.T, engine, uri string) func() bool {
+	ctx := t.Context()
+	switch engine {
+	case "postgres":
+		monitor, err := pgx.Connect(ctx, uri)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = monitor.Close(context.Background()) })
+		return func() bool {
+			var waiting int
+			require.NoError(t, monitor.QueryRow(ctx, `
+				SELECT count(*) FROM pg_stat_activity
+				WHERE wait_event_type = 'Lock' AND query LIKE '%schema_revision%FOR UPDATE%'`).Scan(&waiting))
+			return waiting > 0
+		}
+	case "mysql":
+		monitor, err := sql.Open("mysql", uri)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = monitor.Close() })
+		return func() bool {
+			var waiting int
+			require.NoError(t, monitor.QueryRowContext(ctx, `
+				SELECT count(*) FROM information_schema.processlist
+				WHERE command = 'Execute' AND info LIKE '%schema_revision%FOR UPDATE%'`).Scan(&waiting))
+			return waiting > 0
+		}
+	default:
+		t.Fatalf("unsupported engine %s", engine)
+		return nil
 	}
 }
