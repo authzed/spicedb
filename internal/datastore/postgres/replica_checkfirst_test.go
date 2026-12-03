@@ -129,6 +129,18 @@ func TestCheckFirstGuardOnStandby(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"unseen"}, found)
 	})
+	t.Run("query interceptor keeps the inline guard", func(t *testing.T) {
+		withInterceptor, err := newPostgresDatastore(ctx, cluster.replicaURI, 1,
+			ReadStrictMode(true), WithQueryInterceptor(&withQueryInterceptor{explanations: map[string]string{}}))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, withInterceptor.Close()) }()
+		require.Nil(t, withInterceptor.(*pgDatastore).strictReadBatcher)
+
+		withoutInterceptor, err := newPostgresDatastore(ctx, cluster.replicaURI, 1, ReadStrictMode(true))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, withoutInterceptor.Close()) }()
+		require.NotNil(t, withoutInterceptor.(*pgDatastore).strictReadBatcher)
+	})
 }
 
 // runCheckFirstGuardedSelect runs innerSelect through the strict reader the way
