@@ -1,0 +1,47 @@
+---
+schema: |+
+  definition user {}
+
+  definition team {
+    relation member: user
+  }
+
+  definition folder {
+    relation viewer: user | team#member
+  }
+
+  definition document {
+    relation parent: folder
+    permission view = parent->viewer
+    permission view_all = parent.all(viewer)
+  }
+
+  definition collection {
+    relation rel1: user
+  }
+
+  definition group {
+    relation rel1: group | collection#rel1
+    permission perm2 = rel1->rel1
+  }
+
+relationships: |-
+  team:eng#member@user:ann
+  folder:f#viewer@team:eng#member
+  folder:f#viewer@user:bob
+  document:d#parent@folder:f
+  collection:c1#rel1@user:u1
+  group:g2#rel1@collection:c1#rel1
+  group:g1#rel1@group:g2
+assertions:
+  assertTrue:
+    - "folder:f#viewer@user:ann"
+    - "document:d#view@user:bob"
+    - "document:d#view@user:ann"
+    - "document:d#view_all@user:bob"
+    - "document:d#view_all@user:ann"
+    - "group:g2#perm2@user:u1"
+    - "group:g1#perm2@user:u1"
+  assertFalse:
+    - "document:d#view@user:carl"
+    - "group:g1#perm2@user:ann"

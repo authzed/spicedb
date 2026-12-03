@@ -198,3 +198,129 @@ func TestCaveatedCycleTerminates(t *testing.T) {
 	require.NotNil(t, path, "user:tom is a direct member of group:a")
 	require.Nil(t, path.Caveat, "direct membership is unconditional; got caveat %v", path.Caveat)
 }
+
+const exclusionUnderRecursionSchema = `
+definition user {}
+definition folder {
+	relation parent: folder
+	relation viewer: user
+	relation blocker: user
+	permission alt = viewer - parent->alt
+	permission vis2 = (viewer + parent->vis2) - blocker
+}
+`
+
+// TestExclusionUnderRecursionIterSubjects verifies that IterSubjects respects
+// exclusions inside recursive permissions.
+func TestExclusionUnderRecursionIterSubjects(t *testing.T) {
+	rels := []tuple.Relationship{
+		tuple.MustParse("folder:root#viewer@user:tom"),
+		tuple.MustParse("folder:mid#viewer@user:tom"),
+		tuple.MustParse("folder:mid#parent@folder:root"),
+		tuple.MustParse("folder:leaf2#parent@folder:mid"),
+		tuple.MustParse("folder:t1#viewer@user:tom"),
+		tuple.MustParse("folder:t2#parent@folder:t1"),
+		tuple.MustParse("folder:t2#blocker@user:tom"),
+	}
+
+	for _, tc := range []struct {
+		permission, resourceID string
+	}{
+		{"vis2", "t2"},
+		{"alt", "leaf2"},
+	} {
+		t.Run(tc.permission+"@"+tc.resourceID, func(t *testing.T) {
+			ctx, it := compileRecursive(t, exclusionUnderRecursionSchema, "folder", tc.permission, rels)
+
+			paths, err := ctx.IterSubjects(it, NewObject("folder", tc.resourceID), NewType("user"))
+			require.NoError(t, err)
+			results, err := CollectAll(paths)
+			require.NoError(t, err)
+
+			subjects := make([]string, 0, len(results))
+			for _, p := range results {
+				subjects = append(subjects, p.Subject.String())
+			}
+			require.Empty(t, subjects, "folder:%s#%s has no subjects", tc.resourceID, tc.permission)
+		})
+	}
+}
+
+// TestExclusionUnderCyclicRecursionCheck verifies Check on recursive permissions
+// with exclusions when the parent relation contains a cycle (ca <-> cb).
+func TestExclusionUnderCyclicRecursionCheck(t *testing.T) {
+	rels := []tuple.Relationship{
+		tuple.MustParse("folder:ca#parent@folder:cb"),
+		tuple.MustParse("folder:cb#parent@folder:ca"),
+		tuple.MustParse("folder:ca#viewer@user:tom"),
+		tuple.MustParse("folder:cb#viewer@user:tom"),
+		tuple.MustParse("folder:cb#viewer@user:uma"),
+		tuple.MustParse("folder:cb#blocker@user:tom"),
+	}
+
+	for _, tc := range []struct {
+		permission, resourceID, subjectID string
+		has                               bool
+	}{
+		{"alt", "ca", "uma", false},
+		{"vis2", "cb", "tom", false},
+		{"vis2", "ca", "tom", true},
+	} {
+		t.Run(tc.permission+"@"+tc.resourceID+"/"+tc.subjectID, func(t *testing.T) {
+			ctx, it := compileRecursive(t, exclusionUnderRecursionSchema, "folder", tc.permission, rels)
+
+			path, err := ctx.Check(it, NewObject("folder", tc.resourceID), NewObject("user", tc.subjectID).WithEllipses())
+			require.NoError(t, err)
+			if tc.has {
+				require.NotNil(t, path, "folder:%s#%s holds for user:%s", tc.resourceID, tc.permission, tc.subjectID)
+			} else {
+				require.Nil(t, path, "folder:%s#%s does not hold for user:%s", tc.resourceID, tc.permission, tc.subjectID)
+			}
+		})
+	}
+}
+
+// TestIntersectionArrowRecursionIterSubjects verifies that IterSubjects on a
+// recursive .all() permission only returns subjects present on all parents.
+func TestIntersectionArrowRecursionIterSubjects(t *testing.T) {
+	const schemaText = `
+definition user {}
+definition doc {
+	relation gparent: doc
+	relation viewer: user
+	permission rec_all = viewer + gparent.all(rec_all)
+}
+`
+	rels := []tuple.Relationship{
+		tuple.MustParse("doc:r0#viewer@user:tom"),
+		tuple.MustParse("doc:r1#gparent@doc:r0"),
+		tuple.MustParse("doc:rx#viewer@user:amy"),
+		tuple.MustParse("doc:r2#gparent@doc:r1"),
+		tuple.MustParse("doc:r2#gparent@doc:rx"),
+		tuple.MustParse("doc:r3#gparent@doc:r1"),
+		tuple.MustParse("doc:r3#gparent@doc:r0"),
+	}
+
+	for _, tc := range []struct {
+		resourceID string
+		want       []string
+	}{
+		{"r2", []string{}},
+		{"r3", []string{"tom"}},
+	} {
+		t.Run(tc.resourceID, func(t *testing.T) {
+			ctx, it := compileRecursive(t, schemaText, "doc", "rec_all", rels)
+
+			paths, err := ctx.IterSubjects(it, NewObject("doc", tc.resourceID), NewType("user"))
+			require.NoError(t, err)
+			results, err := CollectAll(paths)
+			require.NoError(t, err)
+
+			subjects := make([]string, 0, len(results))
+			for _, p := range results {
+				subjects = append(subjects, p.Subject.ObjectID)
+			}
+			require.ElementsMatch(t, tc.want, subjects)
+		})
+	}
+}
