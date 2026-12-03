@@ -172,7 +172,7 @@ func TestStrictReadGuardDetectsVisibleDataGapOnReplica(t *testing.T) {
 
 // runStrictGuardedSelect runs innerSelect through the production strictReaderQueryFuncs
 // against conn, returning the collected first-column strings and any (rewritten) error.
-func runStrictGuardedSelect(ctx context.Context, conn *pgx.Conn, rev postgresRevision, innerSelect string) ([]string, error) {
+func runStrictGuardedSelect(ctx context.Context, conn *pgx.Conn, rev postgresRevision, innerSelect string, args ...any) ([]string, error) {
 	srqf := strictReaderQueryFuncs{wrapped: pgxcommon.QuerierFuncsFor(conn), revision: rev}
 	var found []string
 	err := srqf.QueryFunc(ctx, func(ctx context.Context, rows pgx.Rows) error {
@@ -184,7 +184,7 @@ func runStrictGuardedSelect(ctx context.Context, conn *pgx.Conn, rev postgresRev
 			found = append(found, name)
 		}
 		return rows.Err()
-	}, innerSelect)
+	}, innerSelect, args...)
 	return found, err
 }
 
