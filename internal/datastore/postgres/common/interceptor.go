@@ -23,7 +23,6 @@ type ConnPooler interface {
 	BeginTx(ctx context.Context, txOptions pgx.TxOptions) (pgx.Tx, error)
 	CopyFrom(ctx context.Context, tableName pgx.Identifier, columnNames []string, rowSrc pgx.CopyFromSource) (int64, error)
 	Acquire(ctx context.Context) (c *pgxpool.Conn, err error)
-	SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults
 	Close()
 }
 
@@ -185,11 +184,6 @@ func (i InterceptorPooler) CopyFrom(ctx context.Context, tableName pgx.Identifie
 
 func (i InterceptorPooler) Acquire(ctx context.Context) (*pgxpool.Conn, error) {
 	return i.delegate.Acquire(ctx)
-}
-
-// SendBatch is not intercepted, matching txInterceptor.SendBatch.
-func (i InterceptorPooler) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
-	return i.delegate.SendBatch(ctx, b)
 }
 
 func (i InterceptorPooler) Close() {

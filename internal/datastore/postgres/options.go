@@ -386,6 +386,10 @@ func DebugAnalyzeBeforeStatistics() Option {
 
 // WithQueryInterceptor adds an interceptor to all underlying postgres queries
 //
+// Strict reads from a read replica then guard every read inline, instead of
+// checking the replica first in a separate statement batched with the read,
+// because the interceptor cannot see batched statements.
+//
 // By default, no query interceptor is used.
 func WithQueryInterceptor(interceptor pgxcommon.QueryInterceptor) Option {
 	return func(po *postgresOptions) {
