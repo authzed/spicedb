@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -152,4 +153,55 @@ func TestCommittedFrontier(t *testing.T) {
 	var s pgSnapshot
 	require.NoError(t, s.ScanText(pgtype.Text{String: "736:736:", Valid: true}))
 	require.Equal(t, uint64(737), s.markComplete(736).committedFrontier())
+}
+
+// recordingBatcher records the batches it is sent and fails each one.
+type recordingBatcher struct {
+	batches []*pgx.Batch
+}
+
+var errBatchNotSent = errors.New("batch not sent")
+
+func (rb *recordingBatcher) SendBatch(_ context.Context, b *pgx.Batch) pgx.BatchResults {
+	rb.batches = append(rb.batches, b)
+	return failedBatchResults{}
+}
+
+// failedBatchResults fails the batch's first statement. checkThenRead reads no
+// further, so the other methods are left unimplemented.
+type failedBatchResults struct {
+	pgx.BatchResults
+}
+
+func (failedBatchResults) Exec() (pgconn.CommandTag, error) {
+	return pgconn.CommandTag{}, errBatchNotSent
+}
+func (failedBatchResults) Close() error { return nil }
+
+// pgx's cache_statement and cache_describe query exec modes cache statements by
+// their text and spend a round trip on each text a connection has not seen, so
+// the check-first guard's text must not change with the revision it checks.
+func TestCheckFirstGuardTextIsTheSameForEveryRevision(t *testing.T) {
+	batcher := &recordingBatcher{}
+	for _, tc := range []struct {
+		snapshot string
+		txID     uint64
+		args     []any
+	}{
+		{"100:100:", 100, []any{"101", "101", "{}", "100", "101:101:"}},
+		{"736:740:736,737,739", 739, []any{"740", "740", "{736,737}", "739", "736:740:736,737"}},
+	} {
+		var s pgSnapshot
+		require.NoError(t, s.ScanText(pgtype.Text{String: tc.snapshot, Valid: true}))
+		rev := postgresRevision{snapshot: s.markComplete(tc.txID), optionalTxID: xid8{Uint64: tc.txID, Valid: true}}
+		require.Equal(t, tc.args, rev.snapshot.replicaCheckFirstGuardArgs(tc.txID))
+
+		reader := strictReaderQueryFuncs{wrapped: fakeQuerier{}, batcher: batcher, revision: rev}
+		require.ErrorIs(t, reader.QueryFunc(t.Context(), nil, "SELECT 1"), errBatchNotSent)
+	}
+
+	require.Len(t, batcher.batches, 2)
+	for _, batch := range batcher.batches {
+		require.Equal(t, replicaCheckFirstGuardSQL, batch.QueuedQueries[0].SQL)
+	}
 }
