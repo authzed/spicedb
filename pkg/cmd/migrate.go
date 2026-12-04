@@ -26,12 +26,8 @@ type MigrateConfig = migration.Config
 func RegisterMigrateFlags(cmd *cobra.Command) {
 	cmd.Flags().String("datastore-engine", "memory", fmt.Sprintf(`type of datastore to initialize (%s)`, datastore.EngineOptions()))
 	cmd.Flags().String("datastore-conn-uri", "", `connection string used by remote datastores (e.g. "postgres://postgres:password@localhost:5432/spicedb")`)
-	cmd.Flags().String("datastore-host", "", "datastore host, as an alternative to datastore-conn-uri (Postgres, CockroachDB and MySQL only)")
-	cmd.Flags().String("datastore-port", "", `datastore port, used with datastore-host (default "5432" for postgres, "26257" for cockroachdb, "3306" for mysql)`)
-	cmd.Flags().String("datastore-username", "", "datastore username, used with datastore-host")
-	cmd.Flags().String("datastore-password", "", "datastore password, used with datastore-host")
-	cmd.Flags().String("datastore-database", "", "datastore database name, used with datastore-host")
-	cmd.Flags().StringArray("datastore-conn-param", []string{}, dscmd.ConnParamFlagUsage)
+	// These are read back from the flag set by migrateConfigFromFlags.
+	dscmd.RegisterConnectionFlags(cmd.Flags(), &dscmd.Config{})
 	cmd.Flags().String("datastore-credentials-provider-name", "", fmt.Sprintf(`retrieve datastore credentials dynamically using (%s)`, datastore.CredentialsProviderOptions()))
 	cmd.Flags().String("datastore-spanner-credentials", "", "path to service account key credentials file with access to the cloud spanner instance (omit to use application default credentials)")
 	cmd.Flags().String("datastore-spanner-emulator-host", "", "URI of spanner emulator instance used for development and testing (e.g. localhost:9010)")

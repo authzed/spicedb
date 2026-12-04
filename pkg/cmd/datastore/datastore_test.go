@@ -378,14 +378,103 @@ func TestBuildConnectionURI(t *testing.T) {
 			engine:      PostgresEngine,
 			host:        "localhost",
 			connParams:  []string{"sslmode=require", "sslmode"},
-			expectedErr: "--datastore-conn-param entry 2 must be formatted as key=value",
+			expectedErr: "--datastore-conn-param value 2 must be a comma-separated list of key=value pairs",
 		},
 		{
 			name:        "a connection param without a key is rejected",
 			engine:      PostgresEngine,
 			host:        "localhost",
 			connParams:  []string{"=require"},
-			expectedErr: "--datastore-conn-param entry 1 must be formatted as key=value",
+			expectedErr: "--datastore-conn-param value 1 must be a comma-separated list of key=value pairs",
+		},
+		{
+			name:       "one conn param value can hold several comma-separated pairs",
+			engine:     PostgresEngine,
+			host:       "localhost",
+			database:   "testdb",
+			connParams: []string{"application_name=spicedb, sslmode=require", "connect_timeout=5"},
+			expected:   "postgres://localhost:5432/testdb?application_name=spicedb&connect_timeout=5&sslmode=require",
+		},
+		{
+			name:       "a quoted pair keeps its comma",
+			engine:     PostgresEngine,
+			host:       "localhost",
+			database:   "testdb",
+			connParams: []string{`"options=-c search_path=a,b",sslmode=require`},
+			expected:   "postgres://localhost:5432/testdb?options=-c%20search_path%3Da%2Cb&sslmode=require",
+		},
+		{
+			name:        "an unquoted comma inside a value is rejected rather than read as part of it",
+			engine:      MySQLEngine,
+			host:        "localhost",
+			connParams:  []string{"charset=utf8mb4,utf8"},
+			expectedErr: "--datastore-conn-param value 1 must be a comma-separated list of key=value pairs; wrap a pair that contains a comma in double quotes",
+		},
+		{
+			name:        "a trailing comma is rejected",
+			engine:      PostgresEngine,
+			host:        "localhost",
+			connParams:  []string{"sslmode=require,"},
+			expectedErr: "--datastore-conn-param value 1 must be a comma-separated list of key=value pairs",
+		},
+		{
+			name:        "a pair repeated within one value is rejected",
+			engine:      PostgresEngine,
+			host:        "localhost",
+			connParams:  []string{"sslmode=require,sslmode=disable"},
+			expectedErr: `connection parameter "sslmode" is specified more than once`,
+		},
+		{
+			name:       "empty conn param values are ignored",
+			engine:     PostgresEngine,
+			host:       "localhost",
+			database:   "testdb",
+			connParams: []string{"", "sslmode=require"},
+			expected:   "postgres://localhost:5432/testdb?sslmode=require",
+		},
+		{
+			name:        "mysql rejects the strict param, which the driver panics on",
+			engine:      MySQLEngine,
+			host:        "localhost",
+			username:    "root",
+			database:    "mydb",
+			connParams:  []string{"strict=false"},
+			expectedErr: `connection parameter "strict" is not supported by the MySQL driver`,
+		},
+		{
+			name:        "postgres rejects a password without a username",
+			engine:      PostgresEngine,
+			host:        "localhost",
+			password:    "testpass",
+			database:    "testdb",
+			expectedErr: "--datastore-password requires --datastore-username",
+		},
+		{
+			name:        "cockroachdb rejects a password without a username",
+			engine:      CockroachEngine,
+			host:        "localhost",
+			password:    "testpass",
+			expectedErr: "--datastore-password requires --datastore-username",
+		},
+		{
+			name:        "mysql rejects a password without a username",
+			engine:      MySQLEngine,
+			host:        "localhost",
+			password:    "testpass",
+			expectedErr: "--datastore-password requires --datastore-username",
+		},
+		{
+			name:        "postgres rejects a unix socket directory as the host",
+			engine:      PostgresEngine,
+			host:        "/var/run/postgresql",
+			database:    "testdb",
+			expectedErr: "--datastore-host must be a hostname or an IP address; use --datastore-conn-uri to connect through a unix socket",
+		},
+		{
+			name:        "mysql rejects a unix socket path as the host",
+			engine:      MySQLEngine,
+			host:        "/var/run/mysqld/mysqld.sock",
+			expectedErr: "--datastore-host must be a hostname or an IP address",
 		},
 		{
 			name:        "a repeated connection param is rejected",
@@ -554,7 +643,7 @@ func TestBuildConnectionURIParamsKeepTheirMeaning(t *testing.T) {
 
 	t.Run("mysql driver options and system variables", func(t *testing.T) {
 		dsn, err := buildConnectionURI(MySQLEngine, "localhost", "", "root", "", "mydb", []string{
-			"charset=utf8mb4,utf8",
+			`"charset=utf8mb4,utf8"`,
 			"loc=Asia%2FTokyo",
 			"tls=skip-verify",
 			"sql_mode=%27ANSI_QUOTES%2CNO_BACKSLASH_ESCAPES%27",
@@ -569,6 +658,16 @@ func TestBuildConnectionURIParamsKeepTheirMeaning(t *testing.T) {
 		// The charset list is not exported by the driver, so it is checked as written.
 		require.Contains(t, dsn, "charset=utf8mb4,utf8&")
 	})
+}
+
+// TestParseMySQLDSNTurnsDriverPanicsIntoErrors asserts that a parameter the driver
+// panics on cannot crash the process, whether or not it is rejected beforehand.
+func TestParseMySQLDSNTurnsDriverPanicsIntoErrors(t *testing.T) {
+	require.Panics(t, func() { _, _ = mysqldriver.ParseDSN("/?strict=false") })
+
+	cfg, err := parseMySQLDSN("/?strict=false")
+	require.ErrorContains(t, err, "the MySQL driver rejected the connection parameters")
+	require.Nil(t, cfg)
 }
 
 // TestBuildConnectionURIErrorsOmitValues asserts that a rejected connection param is
@@ -639,7 +738,7 @@ func TestConnectionURI(t *testing.T) {
 		},
 		{
 			name:        "empty granular values are treated as unset",
-			config:      &Config{Engine: PostgresEngine, URI: "postgres://example.com/spicedb", Host: "", Password: "", ConnParams: []string{}},
+			config:      &Config{Engine: PostgresEngine, URI: "postgres://example.com/spicedb", Host: "", Password: "", ConnParams: []string{""}},
 			expectedURI: "postgres://example.com/spicedb",
 		},
 		{
@@ -712,7 +811,29 @@ func TestGranularFlagsFromEnvironmentAreValidated(t *testing.T) {
 	require.NoError(t, cobrautil.SyncViperPreRunE("spicedb")(cmd, nil))
 
 	_, err := ConnectionURI(opts)
-	require.ErrorContains(t, err, "--datastore-conn-param entry 1 must be formatted as key=value")
+	require.ErrorContains(t, err, "--datastore-conn-param value 1 must be a comma-separated list of key=value pairs")
+}
+
+// TestConnParamsFromEnvironmentAreSplitOnCommas asserts that one environment variable
+// can carry several connection params, each of which reaches the driver.
+func TestConnParamsFromEnvironmentAreSplitOnCommas(t *testing.T) {
+	t.Setenv("SPICEDB_DATASTORE_HOST", "db.example.com")
+	t.Setenv("SPICEDB_DATASTORE_CONN_PARAM", "application_name=spicedb,sslmode=disable")
+
+	cmd := &cobra.Command{Use: "test"}
+	opts := DefaultDatastoreConfig()
+	require.NoError(t, RegisterDatastoreFlags(cmd.Flags(), opts))
+	require.NoError(t, cmd.Flags().Parse([]string{"--datastore-engine=postgres"}))
+	require.NoError(t, cobrautil.SyncViperPreRunE("spicedb")(cmd, nil))
+
+	uri, err := ConnectionURI(opts)
+	require.NoError(t, err)
+	require.Equal(t, "postgres://db.example.com:5432?application_name=spicedb&sslmode=disable", uri)
+
+	cfg, err := pgx.ParseConfig(uri)
+	require.NoError(t, err)
+	require.Equal(t, "spicedb", cfg.RuntimeParams["application_name"])
+	require.Nil(t, cfg.TLSConfig, "sslmode=disable must reach the driver")
 }
 
 func TestGranularFlagsFromEnvironmentConflictWithURI(t *testing.T) {

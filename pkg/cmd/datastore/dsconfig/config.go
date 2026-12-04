@@ -85,7 +85,8 @@ type Config struct {
 	Username string `debugmap:"visible"`
 	Password string `debugmap:"sensitive"`
 	Database string `debugmap:"visible"`
-	// ConnParams holds engine-specific connection options as key=value entries.
+	// ConnParams holds engine-specific connection options. Each entry is one or more
+	// comma-separated key=value pairs.
 	ConnParams []string `debugmap:"sensitive"`
 
 	GCWindow                    time.Duration `debugmap:"visible" default:"24h"`
