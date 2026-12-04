@@ -116,7 +116,7 @@ spicedb datastore delete-relationships [flags]
       --datastore-bootstrap-overwrite[=true|false]                            overwrite any existing data with bootstrap data (this can be quite slow)
       --datastore-bootstrap-timeout duration                                  maximum duration before timeout for the bootstrap data to be written (default 10s)
       --datastore-conn-max-lifetime-jitter duration                           waits rand(0, jitter) after a connection is open for max lifetime to actually close the connection (default: 20% of max lifetime, 30m for CockroachDB)
-      --datastore-conn-param stringArray                                      engine-specific connection option as key=value, used with datastore-host; repeat the flag for more than one (e.g. "sslmode=require" for postgres, "tls=true" for mysql; mysql values are written as they would be in a DSN)
+      --datastore-conn-param stringArray                                      engine-specific connection options as comma-separated key=value pairs, used with datastore-host; may be repeated (e.g. "sslmode=verify-full,sslrootcert=/certs/ca.crt" for postgres, "tls=true" for mysql, whose values are written as they would be in a DSN); wrap a pair that contains a comma in double quotes
       --datastore-conn-pool-read-healthcheck-interval duration                amount of time between connection health checks in a remote datastore's connection pool (default 30s)
       --datastore-conn-pool-read-max-idletime duration                        maximum amount of time a connection can idle in a remote datastore's connection pool (default 30m0s)
       --datastore-conn-pool-read-max-lifetime duration                        maximum amount of time a connection can live in a remote datastore's connection pool (default 30m0s)
@@ -215,7 +215,7 @@ spicedb datastore gc [flags]
       --datastore-bootstrap-overwrite[=true|false]                            overwrite any existing data with bootstrap data (this can be quite slow)
       --datastore-bootstrap-timeout duration                                  maximum duration before timeout for the bootstrap data to be written (default 10s)
       --datastore-conn-max-lifetime-jitter duration                           waits rand(0, jitter) after a connection is open for max lifetime to actually close the connection (default: 20% of max lifetime, 30m for CockroachDB)
-      --datastore-conn-param stringArray                                      engine-specific connection option as key=value, used with datastore-host; repeat the flag for more than one (e.g. "sslmode=require" for postgres, "tls=true" for mysql; mysql values are written as they would be in a DSN)
+      --datastore-conn-param stringArray                                      engine-specific connection options as comma-separated key=value pairs, used with datastore-host; may be repeated (e.g. "sslmode=verify-full,sslrootcert=/certs/ca.crt" for postgres, "tls=true" for mysql, whose values are written as they would be in a DSN); wrap a pair that contains a comma in double quotes
       --datastore-conn-pool-read-healthcheck-interval duration                amount of time between connection health checks in a remote datastore's connection pool (default 30s)
       --datastore-conn-pool-read-max-idletime duration                        maximum amount of time a connection can idle in a remote datastore's connection pool (default 30m0s)
       --datastore-conn-pool-read-max-lifetime duration                        maximum amount of time a connection can live in a remote datastore's connection pool (default 30m0s)
@@ -327,7 +327,7 @@ spicedb datastore migrate [revision] [flags]
 ### Options
 
 ```
-      --datastore-conn-param stringArray             engine-specific connection option as key=value, used with datastore-host; repeat the flag for more than one (e.g. "sslmode=require" for postgres, "tls=true" for mysql; mysql values are written as they would be in a DSN)
+      --datastore-conn-param stringArray             engine-specific connection options as comma-separated key=value pairs, used with datastore-host; may be repeated (e.g. "sslmode=verify-full,sslrootcert=/certs/ca.crt" for postgres, "tls=true" for mysql, whose values are written as they would be in a DSN); wrap a pair that contains a comma in double quotes
       --datastore-conn-uri string                    connection string used by remote datastores (e.g. "postgres://postgres:password@localhost:5432/spicedb")
       --datastore-credentials-provider-name string   retrieve datastore credentials dynamically using ("aws-iam")
       --datastore-database string                    datastore database name, used with datastore-host
@@ -372,7 +372,7 @@ spicedb datastore repair [flags]
       --datastore-bootstrap-overwrite[=true|false]                            overwrite any existing data with bootstrap data (this can be quite slow)
       --datastore-bootstrap-timeout duration                                  maximum duration before timeout for the bootstrap data to be written (default 10s)
       --datastore-conn-max-lifetime-jitter duration                           waits rand(0, jitter) after a connection is open for max lifetime to actually close the connection (default: 20% of max lifetime, 30m for CockroachDB)
-      --datastore-conn-param stringArray                                      engine-specific connection option as key=value, used with datastore-host; repeat the flag for more than one (e.g. "sslmode=require" for postgres, "tls=true" for mysql; mysql values are written as they would be in a DSN)
+      --datastore-conn-param stringArray                                      engine-specific connection options as comma-separated key=value pairs, used with datastore-host; may be repeated (e.g. "sslmode=verify-full,sslrootcert=/certs/ca.crt" for postgres, "tls=true" for mysql, whose values are written as they would be in a DSN); wrap a pair that contains a comma in double quotes
       --datastore-conn-pool-read-healthcheck-interval duration                amount of time between connection health checks in a remote datastore's connection pool (default 30s)
       --datastore-conn-pool-read-max-idletime duration                        maximum amount of time a connection can idle in a remote datastore's connection pool (default 30m0s)
       --datastore-conn-pool-read-max-lifetime duration                        maximum amount of time a connection can live in a remote datastore's connection pool (default 30m0s)
@@ -556,7 +556,7 @@ spicedb serve [flags]
       --datastore-bootstrap-overwrite[=true|false]                                      overwrite any existing data with bootstrap data (this can be quite slow)
       --datastore-bootstrap-timeout duration                                            maximum duration before timeout for the bootstrap data to be written (default 10s)
       --datastore-conn-max-lifetime-jitter duration                                     waits rand(0, jitter) after a connection is open for max lifetime to actually close the connection (default: 20% of max lifetime, 30m for CockroachDB)
-      --datastore-conn-param stringArray                                                engine-specific connection option as key=value, used with datastore-host; repeat the flag for more than one (e.g. "sslmode=require" for postgres, "tls=true" for mysql; mysql values are written as they would be in a DSN)
+      --datastore-conn-param stringArray                                                engine-specific connection options as comma-separated key=value pairs, used with datastore-host; may be repeated (e.g. "sslmode=verify-full,sslrootcert=/certs/ca.crt" for postgres, "tls=true" for mysql, whose values are written as they would be in a DSN); wrap a pair that contains a comma in double quotes
       --datastore-conn-pool-read-healthcheck-interval duration                          amount of time between connection health checks in a remote datastore's connection pool (default 30s)
       --datastore-conn-pool-read-max-idletime duration                                  maximum amount of time a connection can idle in a remote datastore's connection pool (default 30m0s)
       --datastore-conn-pool-read-max-lifetime duration                                  maximum amount of time a connection can live in a remote datastore's connection pool (default 30m0s)
