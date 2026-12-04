@@ -328,18 +328,44 @@ func parseResumeCursor(raw string) (options.Cursor, error) {
 // Characters that are not printable are replaced, so that a decoded value such
 // as a database name cannot add lines to the prompt.
 func redactedTarget(engine, uri string) string {
+	return printable(connectionTarget(engine, uri))
+}
+
+// deletionTarget resolves the connection for the config and renders its target for
+// the confirmation prompt. A connection built from the granular connection flags is
+// described by the values it was built from, which the datastore package has checked
+// against what the driver will connect to. A supplied URI goes through redactedTarget.
+func deletionTarget(cfg *dscmd.Config) (string, error) {
+	uri, target, err := dscmd.ResolveConnection(cfg)
+	if err != nil {
+		return "", err
+	}
+	if target != "" {
+		return printable(fmt.Sprintf("%s (%s)", cfg.Engine, target)), nil
+	}
+	return redactedTarget(cfg.Engine, uri), nil
+}
+
+func printable(value string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsPrint(r) {
 			return r
 		}
 		return unicode.ReplacementChar
-	}, connectionTarget(engine, uri))
+	}, value)
 }
 
-func connectionTarget(engine, uri string) string {
+func connectionTarget(engine, uri string) (target string) {
 	if uri == "" {
 		return engine
 	}
+
+	// The MySQL driver panics on some DSN parameters instead of returning an error.
+	defer func() {
+		if recover() != nil {
+			target = engine
+		}
+	}()
 
 	// A MySQL DSN is not a URL, and read as one its password can land in the host.
 	if engine == dscmd.MySQLEngine {
@@ -408,11 +434,10 @@ func executeDeleteRelationships(cmd *cobra.Command, cfg *dscmd.Config, flags *de
 	}
 
 	isTTY := term.IsTerminal(int(os.Stdin.Fd()))
-	uri, err := dscmd.ConnectionURI(cfg)
+	target, err := deletionTarget(cfg)
 	if err != nil {
 		return err
 	}
-	target := redactedTarget(cfg.Engine, uri)
 	if err := confirmDeletion(os.Stdin, cmd.OutOrStdout(), target, describeFilter(filter), flags.skipConfirmation, isTTY); err != nil {
 		return err
 	}

@@ -222,10 +222,11 @@ func TestMigrateConfigFromFlagsDoesNotExpandGranularFlags(t *testing.T) {
 		"--datastore-host=db.example.com",
 		"--datastore-username=spicedb",
 		"--datastore-password=pa$MIGRATE_TEST_DB_HOST",
+		"--datastore-database=spicedb",
 	}))
 	cfg, err := migrateConfigFromFlags(cmd)
 	require.NoError(t, err)
-	require.Equal(t, "spicedb:pa$MIGRATE_TEST_DB_HOST@tcp(db.example.com:3306)/?parseTime=true", cfg.DatastoreURI)
+	require.Equal(t, "spicedb:pa$MIGRATE_TEST_DB_HOST@tcp(db.example.com:3306)/spicedb?parseTime=true", cfg.DatastoreURI)
 
 	cmd = &cobra.Command{Use: "migrate [revision]", RunE: migrateRun}
 	RegisterMigrateFlags(cmd)

@@ -231,23 +231,6 @@ func TestBuildConnectionURI(t *testing.T) {
 			expected: "postgres://testuser@localhost:5432/testdb",
 		},
 		{
-			name:     "postgres without username or password",
-			engine:   PostgresEngine,
-			host:     "localhost",
-			port:     "5432",
-			database: "testdb",
-			expected: "postgres://localhost:5432/testdb",
-		},
-		{
-			name:     "postgres without database",
-			engine:   PostgresEngine,
-			host:     "localhost",
-			port:     "5432",
-			username: "testuser",
-			password: "testpass",
-			expected: "postgres://testuser:testpass@localhost:5432",
-		},
-		{
 			name:     "cockroachdb with all params",
 			engine:   CockroachEngine,
 			host:     "localhost",
@@ -366,122 +349,6 @@ func TestBuildConnectionURI(t *testing.T) {
 			expectedErr: "the value of --datastore-username cannot be represented in a MySQL DSN",
 		},
 		{
-			name:        "a connection param without a value separator is rejected",
-			engine:      PostgresEngine,
-			host:        "localhost",
-			connParams:  []string{"sslmode=require", "sslmode"},
-			expectedErr: "--datastore-conn-param value 2 must be a comma-separated list of key=value pairs",
-		},
-		{
-			name:        "a connection param without a key is rejected",
-			engine:      PostgresEngine,
-			host:        "localhost",
-			connParams:  []string{"=require"},
-			expectedErr: "--datastore-conn-param value 1 must be a comma-separated list of key=value pairs",
-		},
-		{
-			name:       "one conn param value can hold several comma-separated pairs",
-			engine:     PostgresEngine,
-			host:       "localhost",
-			database:   "testdb",
-			connParams: []string{"application_name=spicedb, sslmode=require", "connect_timeout=5"},
-			expected:   "postgres://localhost:5432/testdb?application_name=spicedb&connect_timeout=5&sslmode=require",
-		},
-		{
-			name:       "a quoted pair keeps its comma",
-			engine:     PostgresEngine,
-			host:       "localhost",
-			database:   "testdb",
-			connParams: []string{`"application_name=spicedb,primary",sslmode=require`},
-			expected:   "postgres://localhost:5432/testdb?application_name=spicedb%2Cprimary&sslmode=require",
-		},
-		{
-			name:        "an unquoted comma inside a value is rejected rather than read as part of it",
-			engine:      PostgresEngine,
-			host:        "localhost",
-			connParams:  []string{"application_name=spicedb,primary"},
-			expectedErr: "--datastore-conn-param value 1 must be a comma-separated list of key=value pairs; wrap a pair that contains a comma in double quotes",
-		},
-		{
-			name:        "a trailing comma is rejected",
-			engine:      PostgresEngine,
-			host:        "localhost",
-			connParams:  []string{"sslmode=require,"},
-			expectedErr: "--datastore-conn-param value 1 must be a comma-separated list of key=value pairs",
-		},
-		{
-			name:        "a pair repeated within one value is rejected",
-			engine:      PostgresEngine,
-			host:        "localhost",
-			connParams:  []string{"sslmode=require,sslmode=disable"},
-			expectedErr: `connection parameter "sslmode" is specified more than once`,
-		},
-		{
-			name:       "empty conn param values are ignored",
-			engine:     PostgresEngine,
-			host:       "localhost",
-			database:   "testdb",
-			connParams: []string{"", "sslmode=require"},
-			expected:   "postgres://localhost:5432/testdb?sslmode=require",
-		},
-		{
-			name:        "postgres rejects a password without a username",
-			engine:      PostgresEngine,
-			host:        "localhost",
-			password:    "testpass",
-			database:    "testdb",
-			expectedErr: "--datastore-password requires --datastore-username",
-		},
-		{
-			name:        "cockroachdb rejects a password without a username",
-			engine:      CockroachEngine,
-			host:        "localhost",
-			password:    "testpass",
-			expectedErr: "--datastore-password requires --datastore-username",
-		},
-		{
-			name:        "mysql rejects a password without a username",
-			engine:      MySQLEngine,
-			host:        "localhost",
-			password:    "testpass",
-			expectedErr: "--datastore-password requires --datastore-username",
-		},
-		{
-			name:        "postgres rejects a unix socket directory as the host",
-			engine:      PostgresEngine,
-			host:        "/var/run/postgresql",
-			database:    "testdb",
-			expectedErr: "--datastore-host must be a hostname or an IP address; use --datastore-conn-uri to connect through a unix socket",
-		},
-		{
-			name:        "mysql rejects a unix socket path as the host",
-			engine:      MySQLEngine,
-			host:        "/var/run/mysqld/mysqld.sock",
-			expectedErr: "--datastore-host must be a hostname or an IP address",
-		},
-		{
-			name:       "a connection param value may contain an equals sign",
-			engine:     PostgresEngine,
-			host:       "localhost",
-			database:   "testdb",
-			connParams: []string{"application_name=role=primary"},
-			expected:   "postgres://localhost:5432/testdb?application_name=role%3Dprimary",
-		},
-		{
-			name:        "mysql rejects an invalid timeout",
-			engine:      MySQLEngine,
-			host:        "localhost",
-			connParams:  []string{"timeout=soon"},
-			expectedErr: `invalid value for connection parameter "timeout"`,
-		},
-		{
-			name:        "mysql rejects the name of a custom tls config, since none are registered",
-			engine:      MySQLEngine,
-			host:        "localhost",
-			connParams:  []string{"tls=custom"},
-			expectedErr: `invalid value for connection parameter "tls"`,
-		},
-		{
 			name:       "mysql reads tls and parseTime as the driver does",
 			engine:     MySQLEngine,
 			host:       "localhost",
@@ -489,13 +356,6 @@ func TestBuildConnectionURI(t *testing.T) {
 			database:   "mydb",
 			connParams: []string{"tls=Skip-Verify", "parseTime=True"},
 			expected:   "root@tcp(localhost:3306)/mydb?parseTime=true&tls=skip-verify",
-		},
-		{
-			name:        "a repeated connection param is rejected",
-			engine:      PostgresEngine,
-			host:        "localhost",
-			connParams:  []string{"sslmode=require", "sslmode=disable"},
-			expectedErr: `connection parameter "sslmode" is specified more than once`,
 		},
 		{
 			name:        "unsupported engine returns an error",
@@ -562,13 +422,209 @@ func TestBuildConnectionURI(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := buildConnectionURI(tt.engine, tt.host, tt.port, tt.username, tt.password, tt.database, tt.connParams)
+			result, _, err := buildConnectionURI(tt.engine, tt.host, tt.port, tt.username, tt.password, tt.database, tt.connParams)
 			if tt.expectedErr != "" {
 				require.ErrorContains(t, err, tt.expectedErr)
 				return
 			}
 			require.NoError(t, err)
 			require.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+// TestBuildConnectionURIValidatesFields asserts that each granular value is checked as
+// what it is before anything is built from it, so that none of them can add a second
+// server, change the database, or be left for the driver to take from the environment.
+//
+//nolint:gosec // the credentials below are fixtures, not real secrets
+func TestBuildConnectionURIValidatesFields(t *testing.T) {
+	const (
+		invalidHost = "--datastore-host must be a single hostname or IP address, without a port"
+		invalidPort = "--datastore-port must be a number from 1 to 65535"
+	)
+
+	type fields struct {
+		engine, host, port, username, password, database string
+	}
+	valid := func(change func(f *fields)) fields {
+		f := fields{engine: PostgresEngine, host: "localhost", username: "testuser", database: "testdb"}
+		change(&f)
+		return f
+	}
+
+	tests := []struct {
+		name        string
+		fields      fields
+		expected    string
+		expectedErr string
+	}{
+		{name: "a hostname with underscores, dots and dashes", fields: valid(func(f *fields) { f.host = "db_1.internal-svc.example.com" }), expected: "postgres://testuser@db_1.internal-svc.example.com:5432/testdb"},
+		{name: "an IPv4 address", fields: valid(func(f *fields) { f.host = "192.168.1.10" }), expected: "postgres://testuser@192.168.1.10:5432/testdb"},
+		{name: "a bare IPv6 address", fields: valid(func(f *fields) { f.host = "2001:db8::1" }), expected: "postgres://testuser@[2001:db8::1]:5432/testdb"},
+		{name: "a bracketed IPv6 address", fields: valid(func(f *fields) { f.host = "[2001:db8::1]" }), expected: "postgres://testuser@[2001:db8::1]:5432/testdb"},
+		{name: "a bracketed IPv6 address for mysql", fields: valid(func(f *fields) { f.engine, f.host = MySQLEngine, "[::1]" }), expected: "testuser@tcp([::1]:3306)/testdb?parseTime=true"},
+		{name: "a list of hosts", fields: valid(func(f *fields) { f.host = "staging,prod" }), expectedErr: invalidHost},
+		{name: "a host with a port", fields: valid(func(f *fields) { f.host = "staging:5432" }), expectedErr: invalidHost},
+		{name: "a unix socket directory", fields: valid(func(f *fields) { f.host = "/var/run/postgresql" }), expectedErr: invalidHost},
+		{name: "a unix socket path for mysql", fields: valid(func(f *fields) { f.engine, f.host = MySQLEngine, "/var/run/mysqld/mysqld.sock" }), expectedErr: invalidHost},
+		{name: "a host with userinfo", fields: valid(func(f *fields) { f.host = "admin@staging" }), expectedErr: invalidHost},
+		{name: "a host with a query", fields: valid(func(f *fields) { f.host = "staging?host=prod" }), expectedErr: invalidHost},
+		{name: "a host with a fragment", fields: valid(func(f *fields) { f.host = "staging#prod" }), expectedErr: invalidHost},
+		{name: "a host with a space", fields: valid(func(f *fields) { f.host = "staging prod" }), expectedErr: invalidHost},
+		{name: "a host with leading whitespace", fields: valid(func(f *fields) { f.host = " staging" }), expectedErr: invalidHost},
+		{name: "a host with a line break", fields: valid(func(f *fields) { f.host = "staging\nprod" }), expectedErr: invalidHost},
+		{name: "a bracketed hostname", fields: valid(func(f *fields) { f.host = "[staging]" }), expectedErr: invalidHost},
+		{name: "an unterminated bracket", fields: valid(func(f *fields) { f.host = "[::1" }), expectedErr: invalidHost},
+		{name: "an IPv6 address with a zone", fields: valid(func(f *fields) { f.host = "fe80::1%eth0" }), expectedErr: invalidHost},
+
+		{name: "the highest port", fields: valid(func(f *fields) { f.port = "65535" }), expected: "postgres://testuser@localhost:65535/testdb"},
+		{name: "a port with a leading zero is normalized", fields: valid(func(f *fields) { f.port = "05432" }), expected: "postgres://testuser@localhost:5432/testdb"},
+		{name: "a port that adds a second server", fields: valid(func(f *fields) { f.port = "5432,prod:5432" }), expectedErr: invalidPort},
+		{name: "a port that adds a unix socket", fields: valid(func(f *fields) { f.port = "5432,/var/run/postgresql:5432" }), expectedErr: invalidPort},
+		{name: "a service name as the port", fields: valid(func(f *fields) { f.engine, f.port = MySQLEngine, "http" }), expectedErr: invalidPort},
+		{name: "port zero", fields: valid(func(f *fields) { f.port = "0" }), expectedErr: invalidPort},
+		{name: "a port above the range", fields: valid(func(f *fields) { f.port = "65536" }), expectedErr: invalidPort},
+		{name: "a negative port", fields: valid(func(f *fields) { f.port = "-1" }), expectedErr: invalidPort},
+		{name: "a port with whitespace", fields: valid(func(f *fields) { f.port = "5432 " }), expectedErr: invalidPort},
+
+		{name: "no username", fields: valid(func(f *fields) { f.username = "" }), expectedErr: "--datastore-username is required with --datastore-host"},
+		{name: "a blank username", fields: valid(func(f *fields) { f.username = "  " }), expectedErr: "--datastore-username is required with --datastore-host"},
+		{name: "a password without a username", fields: valid(func(f *fields) { f.username, f.password = "", "testpass" }), expectedErr: "--datastore-username is required with --datastore-host"},
+		{name: "a password without a username for mysql", fields: valid(func(f *fields) { f.engine, f.username, f.password = MySQLEngine, "", "testpass" }), expectedErr: "--datastore-username is required with --datastore-host"},
+		{name: "a username with a control character", fields: valid(func(f *fields) { f.username = "test\nuser" }), expectedErr: "--datastore-username must not contain control characters"},
+
+		{name: "no database", fields: valid(func(f *fields) { f.database = "" }), expectedErr: "--datastore-database is required with --datastore-host"},
+		{name: "no database for mysql", fields: valid(func(f *fields) { f.engine, f.database = MySQLEngine, "" }), expectedErr: "--datastore-database is required with --datastore-host"},
+		{name: "a database with a control character", fields: valid(func(f *fields) { f.database = "test\x00db" }), expectedErr: "--datastore-database must not contain control characters"},
+		{name: "a database with a leading slash", fields: valid(func(f *fields) { f.database = "/archive" }), expectedErr: "--datastore-database must not contain a slash"},
+		{name: "a database that is only a slash", fields: valid(func(f *fields) { f.database = "/" }), expectedErr: "--datastore-database must not contain a slash"},
+		{name: "a cockroachdb database with a slash", fields: valid(func(f *fields) { f.engine, f.database = CockroachEngine, "a/b" }), expectedErr: "--datastore-database must not contain a slash"},
+		{name: "a mysql database with a slash is escaped", fields: valid(func(f *fields) { f.engine, f.database = MySQLEngine, "a/b" }), expected: "testuser@tcp(localhost:3306)/a%2Fb?parseTime=true"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := tt.fields
+			uri, _, err := buildConnectionURI(f.engine, f.host, f.port, f.username, f.password, f.database, nil)
+			if tt.expectedErr != "" {
+				require.ErrorContains(t, err, tt.expectedErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, uri)
+		})
+	}
+}
+
+// TestBuildConnectionURIConnParams covers the syntax of the connection params and the
+// validation of their values.
+func TestBuildConnectionURIConnParams(t *testing.T) {
+	const notAList = "must be a comma-separated list of key=value pairs; wrap a pair that contains a comma in double quotes"
+
+	tests := []struct {
+		name        string
+		engine      string
+		connParams  []string
+		expected    string
+		expectedErr string
+	}{
+		{name: "several comma-separated pairs in one value", engine: PostgresEngine, connParams: []string{"application_name=spicedb,sslmode=require", "connect_timeout=5"}, expected: "postgres://testuser@localhost:5432/testdb?application_name=spicedb&connect_timeout=5&sslmode=require"},
+		{name: "a quoted pair keeps its comma", engine: PostgresEngine, connParams: []string{`"application_name=spicedb,primary",sslmode=require`}, expected: "postgres://testuser@localhost:5432/testdb?application_name=spicedb%2Cprimary&sslmode=require"},
+		{name: "a value may contain an equals sign", engine: PostgresEngine, connParams: []string{"application_name=role=primary"}, expected: "postgres://testuser@localhost:5432/testdb?application_name=role%3Dprimary"},
+		{name: "empty values of the flag are ignored", engine: PostgresEngine, connParams: []string{"", "sslmode=require"}, expected: "postgres://testuser@localhost:5432/testdb?sslmode=require"},
+
+		{name: "a pair without a separator", engine: PostgresEngine, connParams: []string{"sslmode=require", "sslmode"}, expectedErr: "--datastore-conn-param value 2 " + notAList},
+		{name: "a pair without a key", engine: PostgresEngine, connParams: []string{"=require"}, expectedErr: "--datastore-conn-param value 1 " + notAList},
+		{name: "an unquoted comma inside a value", engine: PostgresEngine, connParams: []string{"application_name=spicedb,primary"}, expectedErr: "--datastore-conn-param value 1 " + notAList},
+		{name: "a trailing comma", engine: PostgresEngine, connParams: []string{"sslmode=require,"}, expectedErr: "--datastore-conn-param value 1 " + notAList},
+		{name: "an unterminated quote", engine: PostgresEngine, connParams: []string{`"application_name=client,sslmode=verify-full`}, expectedErr: "--datastore-conn-param value 1 is not a comma-separated list of key=value pairs"},
+		{name: "a quote inside an unquoted pair", engine: PostgresEngine, connParams: []string{`application_name="client"`}, expectedErr: "--datastore-conn-param value 1 is not a comma-separated list of key=value pairs"},
+		{name: "a line break between pairs", engine: PostgresEngine, connParams: []string{"sslmode=require\napplication_name=client"}, expectedErr: "--datastore-conn-param value 1 is not a comma-separated list of key=value pairs"},
+		{name: "whitespace before a key", engine: PostgresEngine, connParams: []string{"application_name=spicedb, sslmode=require"}, expectedErr: `connection parameter " sslmode" is not supported with --datastore-conn-param`},
+		{name: "whitespace after a key", engine: PostgresEngine, connParams: []string{"sslmode =require"}, expectedErr: `connection parameter "sslmode " is not supported with --datastore-conn-param`},
+		{name: "a pair repeated within one value", engine: PostgresEngine, connParams: []string{"sslmode=require,sslmode=disable"}, expectedErr: `connection parameter "sslmode" is specified more than once`},
+		{name: "a pair repeated across values", engine: PostgresEngine, connParams: []string{"sslmode=require", "sslmode=disable"}, expectedErr: `connection parameter "sslmode" is specified more than once`},
+
+		{name: "an empty postgres value", engine: PostgresEngine, connParams: []string{"sslmode="}, expectedErr: `connection parameter "sslmode" must have a value`},
+		{name: "an empty mysql value", engine: MySQLEngine, connParams: []string{"tls="}, expectedErr: `connection parameter "tls" must have a value`},
+		{name: "an unknown sslmode", engine: PostgresEngine, connParams: []string{"sslmode=verify"}, expectedErr: `invalid value for connection parameter "sslmode"`},
+		{name: "a differently-cased sslmode value", engine: CockroachEngine, connParams: []string{"sslmode=Require"}, expectedErr: `invalid value for connection parameter "sslmode"`},
+		{name: "an unknown sslsni", engine: PostgresEngine, connParams: []string{"sslsni=true"}, expectedErr: `invalid value for connection parameter "sslsni"`},
+		{name: "an unknown default_query_exec_mode", engine: PostgresEngine, connParams: []string{"default_query_exec_mode=fast"}, expectedErr: `invalid value for connection parameter "default_query_exec_mode"`},
+		{name: "a zero connect_timeout", engine: PostgresEngine, connParams: []string{"connect_timeout=0"}, expectedErr: `invalid value for connection parameter "connect_timeout"`},
+		{name: "a negative connect_timeout", engine: PostgresEngine, connParams: []string{"connect_timeout=-5"}, expectedErr: `invalid value for connection parameter "connect_timeout"`},
+		{name: "a connect_timeout with a unit", engine: PostgresEngine, connParams: []string{"connect_timeout=5s"}, expectedErr: `invalid value for connection parameter "connect_timeout"`},
+		{name: "a connect_timeout that overflows a duration", engine: PostgresEngine, connParams: []string{"connect_timeout=9223372036854775807"}, expectedErr: `invalid value for connection parameter "connect_timeout"`},
+		{name: "an application_name with a control character", engine: PostgresEngine, connParams: []string{"application_name=spice\tdb"}, expectedErr: `invalid value for connection parameter "application_name"`},
+		{name: "a file path with a control character", engine: PostgresEngine, connParams: []string{"sslrootcert=/certs/ca\x00.crt"}, expectedErr: `invalid value for connection parameter "sslrootcert"`},
+
+		{name: "an invalid mysql timeout", engine: MySQLEngine, connParams: []string{"timeout=soon"}, expectedErr: `invalid value for connection parameter "timeout"`},
+		{name: "a negative mysql timeout", engine: MySQLEngine, connParams: []string{"timeout=-1s"}, expectedErr: `invalid value for connection parameter "timeout"`},
+		{name: "a zero mysql readTimeout", engine: MySQLEngine, connParams: []string{"readTimeout=0s"}, expectedErr: `invalid value for connection parameter "readTimeout"`},
+		{name: "a negative mysql writeTimeout", engine: MySQLEngine, connParams: []string{"writeTimeout=-5m"}, expectedErr: `invalid value for connection parameter "writeTimeout"`},
+		{name: "the name of a custom mysql tls config, since none are registered", engine: MySQLEngine, connParams: []string{"tls=custom"}, expectedErr: `invalid value for connection parameter "tls"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uri, _, err := buildConnectionURI(tt.engine, "localhost", "", "testuser", "", "testdb", tt.connParams)
+			if tt.expectedErr != "" {
+				require.ErrorContains(t, err, tt.expectedErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, uri)
+		})
+	}
+}
+
+// TestBuildConnectionURIIgnoresOrRejectsThePostgresEnvironment asserts that nothing the
+// connection uses is taken from the PG* environment variables that pgx reads: the ones
+// that the granular flags set are overridden, and the ones that would add a session
+// setting are reported.
+func TestBuildConnectionURIIgnoresOrRejectsThePostgresEnvironment(t *testing.T) {
+	build := func() (string, string, error) {
+		return buildConnectionURI(PostgresEngine, "db.example.com", "", "testuser", "", "testdb", []string{"sslmode=disable"})
+	}
+
+	t.Run("target and credentials are not taken from the environment", func(t *testing.T) {
+		t.Setenv("PGHOST", "prod.example.com")
+		t.Setenv("PGPORT", "6432")
+		t.Setenv("PGUSER", "admin")
+		t.Setenv("PGDATABASE", "archive")
+
+		uri, target, err := build()
+		require.NoError(t, err)
+		require.Equal(t, "postgres://testuser@db.example.com:5432/testdb?sslmode=disable", uri)
+		require.Equal(t, "db.example.com:5432/testdb", target)
+
+		cfg, err := pgx.ParseConfig(uri)
+		require.NoError(t, err)
+		require.Equal(t, "db.example.com", cfg.Host)
+		require.Equal(t, uint16(5432), cfg.Port)
+		require.Equal(t, "testuser", cfg.User)
+		require.Equal(t, "testdb", cfg.Database)
+		require.Empty(t, cfg.Fallbacks)
+	})
+
+	t.Run("a password may come from the environment", func(t *testing.T) {
+		t.Setenv("PGPASSWORD", "from-the-environment")
+
+		_, _, err := build()
+		require.NoError(t, err)
+	})
+
+	for variable, setting := range map[string]string{
+		"PGOPTIONS": "options",
+		"PGAPPNAME": "application_name",
+		"PGTZ":      "timezone",
+	} {
+		t.Run(variable+" is reported", func(t *testing.T) {
+			t.Setenv(variable, "-c search_path=archive")
+
+			_, _, err := build()
+			require.EqualError(t, err, fmt.Sprintf("the Postgres driver would set %q from a PG* environment variable or a service file; unset it or use --datastore-conn-uri instead", setting))
 		})
 	}
 }
@@ -583,7 +639,7 @@ func TestBuildConnectionURIParsesForDriver(t *testing.T) {
 	)
 
 	t.Run("postgres", func(t *testing.T) {
-		uri, err := buildConnectionURI(PostgresEngine, "localhost", "5432", username, password, "testdb", []string{"sslmode=require"})
+		uri, _, err := buildConnectionURI(PostgresEngine, "localhost", "5432", username, password, "testdb", []string{"sslmode=require"})
 		require.NoError(t, err)
 
 		cfg, err := pgx.ParseConfig(uri)
@@ -596,7 +652,7 @@ func TestBuildConnectionURIParsesForDriver(t *testing.T) {
 	})
 
 	t.Run("mysql", func(t *testing.T) {
-		dsn, err := buildConnectionURI(MySQLEngine, "localhost", "3306", username, password, "mydb", []string{"tls=true", "timeout=5s"})
+		dsn, _, err := buildConnectionURI(MySQLEngine, "localhost", "3306", username, password, "mydb", []string{"tls=true", "timeout=5s"})
 		require.NoError(t, err)
 
 		cfg, err := mysqldriver.ParseDSN(dsn)
@@ -624,7 +680,7 @@ func TestBuildConnectionURIAcceptsOnlyAllowedParams(t *testing.T) {
 	for engine, params := range allowed {
 		for _, param := range params {
 			t.Run(engine+"/allowed/"+param, func(t *testing.T) {
-				_, err := buildConnectionURI(engine, "localhost", "", "testuser", "", "testdb", []string{param})
+				_, _, err := buildConnectionURI(engine, "localhost", "", "testuser", "", "testdb", []string{param})
 				require.NoError(t, err)
 			})
 		}
@@ -653,7 +709,7 @@ func TestBuildConnectionURIAcceptsOnlyAllowedParams(t *testing.T) {
 	for engine, keys := range rejected {
 		for _, key := range keys {
 			t.Run(engine+"/rejected/"+key, func(t *testing.T) {
-				_, err := buildConnectionURI(engine, "staging", "", "testuser", "", "testdb", []string{key + "=some-value"})
+				_, _, err := buildConnectionURI(engine, "staging", "", "testuser", "", "testdb", []string{key + "=some-value"})
 				require.EqualError(t, err, fmt.Sprintf("connection parameter %q is not supported with --datastore-conn-param; use --datastore-conn-uri instead", key))
 			})
 		}
@@ -665,7 +721,7 @@ func TestBuildConnectionURIAcceptsOnlyAllowedParams(t *testing.T) {
 // granular flags set them.
 func TestBuildConnectionURIParamsCannotChangeTheTarget(t *testing.T) {
 	t.Run("postgres", func(t *testing.T) {
-		uri, err := buildConnectionURI(PostgresEngine, "db.example.com", "6432", "testuser", "testpass", "testdb", []string{
+		uri, _, err := buildConnectionURI(PostgresEngine, "db.example.com", "6432", "testuser", "testpass", "testdb", []string{
 			"sslmode=disable", "sslsni=0", "application_name=Spice DB+1", "connect_timeout=5", "default_query_exec_mode=exec",
 		})
 		require.NoError(t, err)
@@ -684,7 +740,7 @@ func TestBuildConnectionURIParamsCannotChangeTheTarget(t *testing.T) {
 	})
 
 	t.Run("mysql", func(t *testing.T) {
-		dsn, err := buildConnectionURI(MySQLEngine, "db.example.com", "3307", "root", "rootpass", "mydb", []string{
+		dsn, _, err := buildConnectionURI(MySQLEngine, "db.example.com", "3307", "root", "rootpass", "mydb", []string{
 			"tls=preferred", "parseTime=1", "timeout=5s", "readTimeout=6s", "writeTimeout=7s",
 		})
 		require.NoError(t, err)
@@ -711,7 +767,7 @@ func TestBuildMySQLDSNValuesCannotAddParams(t *testing.T) {
 		"parseTime=true&strict=true",
 	} {
 		t.Run(param, func(t *testing.T) {
-			_, err := buildConnectionURI(MySQLEngine, "localhost", "", "root", "", "mydb", []string{param})
+			_, _, err := buildConnectionURI(MySQLEngine, "localhost", "", "root", "", "mydb", []string{param})
 			require.ErrorContains(t, err, "invalid value for connection parameter")
 		})
 	}
@@ -744,7 +800,7 @@ func TestBuildConnectionURIErrorsOmitValues(t *testing.T) {
 		"invalid mysql timeout":    {MySQLEngine, "timeout=" + secret},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := buildConnectionURI(tc.engine, "localhost", "", "testuser", "", "testdb", []string{tc.param})
+			_, _, err := buildConnectionURI(tc.engine, "localhost", "", "testuser", "", "testdb", []string{tc.param})
 			require.Error(t, err)
 			require.NotContains(t, err.Error(), secret)
 		})
@@ -860,6 +916,8 @@ func TestNewDatastoreAcceptsConnParamsOptionOnDefaultConfig(t *testing.T) {
 // connection without an option such as sslmode.
 func TestGranularFlagsFromEnvironmentAreValidated(t *testing.T) {
 	t.Setenv("SPICEDB_DATASTORE_HOST", "db.example.com")
+	t.Setenv("SPICEDB_DATASTORE_USERNAME", "spicedb")
+	t.Setenv("SPICEDB_DATASTORE_DATABASE", "spicedb")
 	t.Setenv("SPICEDB_DATASTORE_CONN_PARAM", "sslmode")
 
 	cmd := &cobra.Command{Use: "test"}
@@ -876,6 +934,8 @@ func TestGranularFlagsFromEnvironmentAreValidated(t *testing.T) {
 // can carry several connection params, each of which reaches the driver.
 func TestConnParamsFromEnvironmentAreSplitOnCommas(t *testing.T) {
 	t.Setenv("SPICEDB_DATASTORE_HOST", "db.example.com")
+	t.Setenv("SPICEDB_DATASTORE_USERNAME", "spicedb")
+	t.Setenv("SPICEDB_DATASTORE_DATABASE", "spicedb")
 	t.Setenv("SPICEDB_DATASTORE_CONN_PARAM", "application_name=spicedb,sslmode=disable")
 
 	cmd := &cobra.Command{Use: "test"}
@@ -886,7 +946,7 @@ func TestConnParamsFromEnvironmentAreSplitOnCommas(t *testing.T) {
 
 	uri, err := ConnectionURI(opts)
 	require.NoError(t, err)
-	require.Equal(t, "postgres://db.example.com:5432?application_name=spicedb&sslmode=disable", uri)
+	require.Equal(t, "postgres://spicedb@db.example.com:5432/spicedb?application_name=spicedb&sslmode=disable", uri)
 
 	cfg, err := pgx.ParseConfig(uri)
 	require.NoError(t, err)

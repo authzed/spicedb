@@ -7,14 +7,18 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5"
 	"github.com/spf13/pflag"
 
 	dscommon "github.com/authzed/spicedb/internal/datastore/common"
@@ -240,11 +244,11 @@ func RegisterConnectionFlags(flagSet *pflag.FlagSet, opts *Config) {
 }
 
 func registerConnectionFlags(flagSet *pflag.FlagSet, flagName func(string) string, opts, defaults *Config) {
-	flagSet.StringVar(&opts.Host, flagName("datastore-host"), defaults.Host, "datastore host, as an alternative to datastore-conn-uri (Postgres, CockroachDB and MySQL only)")
+	flagSet.StringVar(&opts.Host, flagName("datastore-host"), defaults.Host, "datastore hostname or IP address, as an alternative to datastore-conn-uri (Postgres, CockroachDB and MySQL only)")
 	flagSet.StringVar(&opts.Port, flagName("datastore-port"), defaults.Port, fmt.Sprintf("datastore port, used with datastore-host (default %q for postgres, %q for cockroachdb, %q for mysql)", defaultDatastorePorts[PostgresEngine], defaultDatastorePorts[CockroachEngine], defaultDatastorePorts[MySQLEngine]))
-	flagSet.StringVar(&opts.Username, flagName("datastore-username"), defaults.Username, "datastore username, used with datastore-host")
+	flagSet.StringVar(&opts.Username, flagName("datastore-username"), defaults.Username, "datastore username, required with datastore-host")
 	flagSet.StringVar(&opts.Password, flagName("datastore-password"), defaults.Password, "datastore password, used with datastore-host")
-	flagSet.StringVar(&opts.Database, flagName("datastore-database"), defaults.Database, "datastore database name, used with datastore-host")
+	flagSet.StringVar(&opts.Database, flagName("datastore-database"), defaults.Database, "datastore database name, required with datastore-host")
 	// The values are kept as given and split when the connection is built, so that a
 	// malformed value is reported instead of being dropped when it comes from the
 	// environment.
@@ -261,8 +265,21 @@ var (
 	mysqlConnParams    = []string{"tls", "parseTime", "timeout", "readTimeout", "writeTimeout"}
 )
 
+// postgresTLSFileParams are the connection options that name a file for pgx to read.
+var postgresTLSFileParams = []string{"sslrootcert", "sslcert", "sslkey"}
+
+var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+
 func unsupportedConnParamError(name string) error {
 	return fmt.Errorf("connection parameter %q is not supported with --datastore-conn-param; use --datastore-conn-uri instead", name)
+}
+
+func invalidConnParamError(name string) error {
+	return fmt.Errorf("invalid value for connection parameter %q", name)
+}
+
+func isPrintable(value string) bool {
+	return !strings.ContainsFunc(value, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
 // parseConnParams reads the values of datastore-conn-param into a map. Each value holds
@@ -272,93 +289,240 @@ func unsupportedConnParamError(name string) error {
 func parseConnParams(connParams []string) (map[string]string, error) {
 	parsed := make(map[string]string, len(connParams))
 	for i, raw := range connParams {
-		reader := csv.NewReader(strings.NewReader(raw))
-		reader.FieldsPerRecord = -1
-		reader.LazyQuotes = true
-		reader.TrimLeadingSpace = true
-		records, err := reader.ReadAll()
-		if err != nil {
-			return nil, fmt.Errorf("--datastore-conn-param value %d is not a comma-separated list of key=value pairs", i+1)
+		if raw == "" {
+			continue
 		}
 
-		for _, record := range records {
-			for _, pair := range record {
-				key, value, found := strings.Cut(pair, "=")
-				if !found || key == "" {
-					return nil, fmt.Errorf("--datastore-conn-param value %d must be a comma-separated list of key=value pairs; wrap a pair that contains a comma in double quotes", i+1)
-				}
-				if _, ok := parsed[key]; ok {
-					return nil, fmt.Errorf("connection parameter %q is specified more than once", key)
-				}
-				parsed[key] = value
+		reader := csv.NewReader(strings.NewReader(raw))
+		reader.FieldsPerRecord = -1
+		records, err := reader.ReadAll()
+		// More than one record means the value contains a line break.
+		if err != nil || len(records) != 1 {
+			return nil, fmt.Errorf("--datastore-conn-param value %d is not a comma-separated list of key=value pairs; wrap a pair that contains a comma in double quotes", i+1)
+		}
+
+		for _, pair := range records[0] {
+			key, value, found := strings.Cut(pair, "=")
+			if !found || key == "" {
+				return nil, fmt.Errorf("--datastore-conn-param value %d must be a comma-separated list of key=value pairs; wrap a pair that contains a comma in double quotes", i+1)
 			}
+			if value == "" {
+				return nil, fmt.Errorf("connection parameter %q must have a value", key)
+			}
+			if _, ok := parsed[key]; ok {
+				return nil, fmt.Errorf("connection parameter %q is specified more than once", key)
+			}
+			parsed[key] = value
 		}
 	}
 	return parsed, nil
 }
 
-// buildConnectionURI constructs a connection URI from granular connection parameters.
-// The connParams are key=value driver options, so engine-specific settings such as
-// sslmode or tls can be supplied without falling back to a full connection URI.
-func buildConnectionURI(engine, host, port, username, password, database string, connParams []string) (string, error) {
-	defaultPort, ok := defaultDatastorePorts[engine]
-	if !ok {
-		return "", fmt.Errorf("datastore engine %q does not support granular connection parameters; use --datastore-conn-uri instead", engine)
+// validateHost checks that host is a single hostname or IP address, and returns it
+// without the brackets an IPv6 address may be written in.
+func validateHost(host string) (string, error) {
+	invalid := errors.New("--datastore-host must be a single hostname or IP address, without a port; use --datastore-conn-uri for anything else")
+
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+		if addr, err := netip.ParseAddr(host); err != nil || !addr.Is6() {
+			return "", invalid
+		}
 	}
+
+	if addr, err := netip.ParseAddr(host); err == nil {
+		if addr.Zone() != "" {
+			return "", invalid
+		}
+		return host, nil
+	}
+	if !hostnamePattern.MatchString(host) {
+		return "", invalid
+	}
+	return host, nil
+}
+
+// validatePort checks that port is a port number, falling back to the engine's default.
+func validatePort(port, defaultPort string) (uint16, error) {
 	if port == "" {
 		port = defaultPort
 	}
-
-	if strings.Contains(host, "/") {
-		return "", errors.New("--datastore-host must be a hostname or an IP address; use --datastore-conn-uri to connect through a unix socket")
+	number, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || number == 0 {
+		return 0, errors.New("--datastore-port must be a number from 1 to 65535")
 	}
-	// Neither a Postgres URI nor a MySQL DSN can carry a password without a username.
-	if password != "" && username == "" {
-		return "", errors.New("--datastore-password requires --datastore-username")
+	return uint16(number), nil
+}
+
+// validateName checks a username or database name. Both are required, so that neither
+// is left for the driver to take from the process environment.
+func validateName(flag, value string) error {
+	if strings.TrimSpace(value) == "" {
+		return fmt.Errorf("--%s is required with --datastore-host", flag)
+	}
+	if !isPrintable(value) {
+		return fmt.Errorf("--%s must not contain control characters", flag)
+	}
+	return nil
+}
+
+// buildConnectionURI validates the granular connection parameters and constructs a
+// connection URI from them. It also returns the target of the connection as
+// host:port/database, for display. The connParams are driver options, so that settings
+// such as sslmode or tls can be supplied without falling back to a full connection URI.
+func buildConnectionURI(engine, host, port, username, password, database string, connParams []string) (uri, target string, err error) {
+	defaultPort, ok := defaultDatastorePorts[engine]
+	if !ok {
+		return "", "", fmt.Errorf("datastore engine %q does not support granular connection parameters; use --datastore-conn-uri instead", engine)
+	}
+
+	host, err = validateHost(host)
+	if err != nil {
+		return "", "", err
+	}
+	portNumber, err := validatePort(port, defaultPort)
+	if err != nil {
+		return "", "", err
+	}
+	if err := validateName("datastore-username", username); err != nil {
+		return "", "", err
+	}
+	if err := validateName("datastore-database", database); err != nil {
+		return "", "", err
 	}
 
 	params, err := parseConnParams(connParams)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	if engine == MySQLEngine {
-		return buildMySQLDSN(host, port, username, password, database, params)
+		uri, err = buildMySQLDSN(host, portNumber, username, password, database, params)
+	} else {
+		uri, err = buildPostgresURI(host, portNumber, username, password, database, params)
 	}
-	return buildPostgresURI(host, port, username, password, database, params)
+	if err != nil {
+		return "", "", err
+	}
+	return uri, net.JoinHostPort(host, strconv.Itoa(int(portNumber))) + "/" + database, nil
 }
 
-func buildPostgresURI(host, port, username, password, database string, params map[string]string) (string, error) {
+// validatePostgresConnParam checks the value of an allowed connection option against
+// what pgx accepts, so that an invalid one is reported here, by key only, instead of in
+// a driver error that includes the value.
+func validatePostgresConnParam(name, value string) bool {
+	switch name {
+	case "sslmode":
+		return slices.Contains([]string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}, value)
+	case "sslsni":
+		return value == "0" || value == "1"
+	case "default_query_exec_mode":
+		return slices.Contains([]string{"cache_statement", "cache_describe", "describe_exec", "exec", "simple_protocol"}, value)
+	case "connect_timeout":
+		seconds, err := strconv.ParseInt(value, 10, 32)
+		return err == nil && seconds > 0
+	default:
+		return isPrintable(value)
+	}
+}
+
+func buildPostgresURI(host string, port uint16, username, password, database string, params map[string]string) (string, error) {
+	if strings.Contains(database, "/") {
+		return "", errors.New("--datastore-database must not contain a slash")
+	}
+
 	query := make(url.Values, len(params))
 	for name, value := range params {
 		if !slices.Contains(postgresConnParams, name) {
 			return "", unsupportedConnParamError(name)
+		}
+		if !validatePostgresConnParam(name, value) {
+			return "", invalidConnParamError(name)
 		}
 		query.Set(name, value)
 	}
 
 	uri := url.URL{
 		Scheme: "postgres",
-		Host:   net.JoinHostPort(host, port),
+		User:   url.User(username),
+		Host:   net.JoinHostPort(host, strconv.Itoa(int(port))),
 		Path:   database,
-		// pgx does not decode "+" in a query value as a space.
-		RawQuery: strings.ReplaceAll(query.Encode(), "+", "%20"),
 	}
-	if username != "" {
-		uri.User = url.User(username)
-		if password != "" {
-			uri.User = url.UserPassword(username, password)
+	if password != "" {
+		uri.User = url.UserPassword(username, password)
+	}
+
+	if err := checkPostgresURI(uri, query, host, port, username, password, database); err != nil {
+		return "", err
+	}
+	uri.RawQuery = encodePostgresQuery(query)
+	return uri.String(), nil
+}
+
+// encodePostgresQuery encodes spaces as %20, since pgx does not decode "+" in a query
+// value as a space.
+func encodePostgresQuery(query url.Values) string {
+	return strings.ReplaceAll(query.Encode(), "+", "%20")
+}
+
+// checkPostgresURI parses the URI as pgx will and requires that what it would connect
+// to is exactly what the granular flags say. pgx fills in settings from PG* environment
+// variables and service files, so this also catches a setting that comes from there.
+//
+// The options that name TLS files are left out, since they cannot change any of the
+// settings checked here and pgx would read the files.
+func checkPostgresURI(uri url.URL, query url.Values, host string, port uint16, username, password, database string) error {
+	checked := make(url.Values, len(query))
+	for name, values := range query {
+		if !slices.Contains(postgresTLSFileParams, name) {
+			checked[name] = values
 		}
 	}
-	return uri.String(), nil
+	uri.RawQuery = encodePostgresQuery(checked)
+
+	// The driver's error includes the connection string, so it is not passed on.
+	cfg, err := pgx.ParseConfig(uri.String())
+	if err != nil {
+		return errors.New("the Postgres driver rejected the connection built from the granular connection parameters; use --datastore-conn-uri instead")
+	}
+
+	for _, field := range []struct {
+		flag    string
+		matches bool
+	}{
+		{"datastore-host", cfg.Host == host},
+		{"datastore-port", cfg.Port == port},
+		{"datastore-username", cfg.User == username},
+		{"datastore-password", password == "" || cfg.Password == password},
+		{"datastore-database", cfg.Database == database},
+	} {
+		if !field.matches {
+			return fmt.Errorf("the value of --%s is not what the Postgres driver would use; use --datastore-conn-uri instead", field.flag)
+		}
+	}
+
+	// sslmode=prefer and sslmode=allow add a fallback to the same server, with or
+	// without TLS. Any other server would be a second target.
+	for _, fallback := range cfg.Fallbacks {
+		if fallback.Host != host || fallback.Port != port {
+			return errors.New("the Postgres driver would connect to more than one server; use --datastore-conn-uri instead")
+		}
+	}
+
+	for name, value := range cfg.RuntimeParams {
+		if name != "application_name" || value != query.Get(name) {
+			return fmt.Errorf("the Postgres driver would set %q from a PG* environment variable or a service file; unset it or use --datastore-conn-uri instead", name)
+		}
+	}
+	return nil
 }
 
 // buildMySQLDSN constructs a DSN with the driver's own config type and formatter, since
 // a MySQL DSN is not a URL and its credentials are written verbatim.
-func buildMySQLDSN(host, port, username, password, database string, params map[string]string) (string, error) {
+func buildMySQLDSN(host string, port uint16, username, password, database string, params map[string]string) (string, error) {
 	cfg := mysqldriver.NewConfig()
 	cfg.Net = "tcp"
-	cfg.Addr = net.JoinHostPort(host, port)
+	cfg.Addr = net.JoinHostPort(host, strconv.Itoa(int(port)))
 	cfg.User = username
 	cfg.Passwd = password
 	cfg.DBName = database
@@ -379,16 +543,16 @@ func buildMySQLDSN(host, port, username, password, database string, params map[s
 				return "", errors.New(`connection parameter "parseTime" must be true for the MySQL datastore`)
 			}
 		case "timeout":
-			cfg.Timeout, err = time.ParseDuration(value)
+			cfg.Timeout, err = mysqlTimeout(value)
 		case "readTimeout":
-			cfg.ReadTimeout, err = time.ParseDuration(value)
+			cfg.ReadTimeout, err = mysqlTimeout(value)
 		case "writeTimeout":
-			cfg.WriteTimeout, err = time.ParseDuration(value)
+			cfg.WriteTimeout, err = mysqlTimeout(value)
 		default:
 			return "", unsupportedConnParamError(name)
 		}
 		if err != nil {
-			return "", fmt.Errorf("invalid value for connection parameter %q", name)
+			return "", invalidConnParamError(name)
 		}
 	}
 	dsn := cfg.FormatDSN()
@@ -400,19 +564,30 @@ func buildMySQLDSN(host, port, username, password, database string, params map[s
 		return "", errors.New("the granular connection parameters cannot be represented in a MySQL DSN; use --datastore-conn-uri instead")
 	}
 	for _, field := range []struct {
-		flag             string
-		intended, actual string
+		flag    string
+		matches bool
 	}{
-		{"datastore-host or --datastore-port", cfg.Addr, readBack.Addr},
-		{"datastore-username", username, readBack.User},
-		{"datastore-password", password, readBack.Passwd},
-		{"datastore-database", database, readBack.DBName},
+		{"datastore-host or --datastore-port", readBack.Net == cfg.Net && readBack.Addr == cfg.Addr},
+		{"datastore-username", readBack.User == username},
+		{"datastore-password", readBack.Passwd == password},
+		{"datastore-database", readBack.DBName == database},
+		{"datastore-conn-param", len(readBack.Params) == 0},
 	} {
-		if field.intended != field.actual {
-			return "", fmt.Errorf("the value of --%s cannot be represented in a MySQL DSN", field.flag)
+		if !field.matches {
+			return "", fmt.Errorf("the value of --%s cannot be represented in a MySQL DSN; use --datastore-conn-uri instead", field.flag)
 		}
 	}
 	return dsn, nil
+}
+
+// mysqlTimeout reads a duration as the MySQL driver's DSN parser does, and also
+// requires it to be positive, since the driver ignores one that is not.
+func mysqlTimeout(value string) (time.Duration, error) {
+	timeout, err := time.ParseDuration(value)
+	if err != nil || timeout <= 0 {
+		return 0, errors.New("not a positive duration")
+	}
+	return timeout, nil
 }
 
 // mysqlBool reads a boolean as the MySQL driver's DSN parser does.
@@ -471,29 +646,40 @@ func granularConnFlagsSet(opts *Config) []string {
 	return set
 }
 
-// ConnectionURI returns the connection URI for the given config: datastore-conn-uri
+// ResolveConnection returns the connection URI for the given config: datastore-conn-uri
 // when it was supplied, and otherwise one built from the granular connection
 // parameters. Supplying both is an error, so that an unnoticed leftover value can
 // never silently win over the other.
-func ConnectionURI(opts *Config) (string, error) {
+//
+// For a URI built from the granular connection parameters it also returns the target
+// of the connection as host:port/database, which is safe to display. The target is
+// empty for a URI that was supplied.
+func ResolveConnection(opts *Config) (uri, target string, err error) {
 	granular := granularConnFlagsSet(opts)
 
 	if opts.URI != "" {
 		if len(granular) > 0 {
-			return "", fmt.Errorf("cannot specify both --datastore-conn-uri and --%s; use one or the other", strings.Join(granular, ", --"))
+			return "", "", fmt.Errorf("cannot specify both --datastore-conn-uri and --%s; use one or the other", strings.Join(granular, ", --"))
 		}
-		return opts.URI, nil
+		return opts.URI, "", nil
 	}
 
 	if len(granular) == 0 {
-		return "", nil
+		return "", "", nil
 	}
 
 	if opts.Host == "" {
-		return "", fmt.Errorf("--datastore-host is required when configuring the connection with --%s", strings.Join(granular, ", --"))
+		return "", "", fmt.Errorf("--datastore-host is required when configuring the connection with --%s", strings.Join(granular, ", --"))
 	}
 
 	return buildConnectionURI(opts.Engine, opts.Host, opts.Port, opts.Username, opts.Password, opts.Database, opts.ConnParams)
+}
+
+// ConnectionURI returns the connection URI for the given config, as ResolveConnection
+// does.
+func ConnectionURI(opts *Config) (string, error) {
+	uri, _, err := ResolveConnection(opts)
+	return uri, err
 }
 
 // NewDatastore initializes a datastore given the options
