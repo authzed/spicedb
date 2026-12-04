@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/fatih/color"
@@ -10,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	dscmd "github.com/authzed/spicedb/pkg/cmd/datastore"
 	"github.com/authzed/spicedb/pkg/cmd/server"
 	"github.com/authzed/spicedb/pkg/cmd/termination"
 	"github.com/authzed/spicedb/pkg/cmd/util"
@@ -24,6 +26,8 @@ type MigrateConfig = migration.Config
 func RegisterMigrateFlags(cmd *cobra.Command) {
 	cmd.Flags().String("datastore-engine", "memory", fmt.Sprintf(`type of datastore to initialize (%s)`, datastore.EngineOptions()))
 	cmd.Flags().String("datastore-conn-uri", "", `connection string used by remote datastores (e.g. "postgres://postgres:password@localhost:5432/spicedb")`)
+	// These are read back from the flag set by migrateConfigFromFlags.
+	dscmd.RegisterConnectionFlags(cmd.Flags(), &dscmd.Config{})
 	cmd.Flags().String("datastore-credentials-provider-name", "", fmt.Sprintf(`retrieve datastore credentials dynamically using (%s)`, datastore.CredentialsProviderOptions()))
 	cmd.Flags().String("datastore-spanner-credentials", "", "path to service account key credentials file with access to the cloud spanner instance (omit to use application default credentials)")
 	cmd.Flags().String("datastore-spanner-emulator-host", "", "URI of spanner emulator instance used for development and testing (e.g. localhost:9010)")
@@ -49,14 +53,49 @@ func migrateRun(cmd *cobra.Command, args []string) error {
 		return errors.New("missing required argument: 'revision'")
 	}
 
+	cfg, err := migrateConfigFromFlags(cmd)
+	if err != nil {
+		return err
+	}
+
+	return migration.Run(cmd.Context(), cfg, args[0])
+}
+
+func migrateConfigFromFlags(cmd *cobra.Command) (*MigrateConfig, error) {
 	extraConfig := make(map[string]string)
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
 		extraConfig[f.Name] = f.Value.String()
 	})
 
-	cfg := &MigrateConfig{
-		DatastoreEngine:         cobrautil.MustGetStringExpanded(cmd, "datastore-engine"),
-		DatastoreURI:            cobrautil.MustGetStringExpanded(cmd, "datastore-conn-uri"),
+	engine := cobrautil.MustGetStringExpanded(cmd, "datastore-engine")
+	connParams, err := cmd.Flags().GetStringArray("datastore-conn-param")
+	if err != nil {
+		return nil, err
+	}
+
+	// The conflict check is made against the URI as given, so that one which expands
+	// to nothing is still reported rather than silently replaced.
+	givenURI := cobrautil.MustGetString(cmd, "datastore-conn-uri")
+	uri, err := dscmd.ConnectionURI(&dscmd.Config{
+		Engine:     engine,
+		URI:        givenURI,
+		Host:       cobrautil.MustGetString(cmd, "datastore-host"),
+		Port:       cobrautil.MustGetString(cmd, "datastore-port"),
+		Username:   cobrautil.MustGetString(cmd, "datastore-username"),
+		Password:   cobrautil.MustGetString(cmd, "datastore-password"),
+		Database:   cobrautil.MustGetString(cmd, "datastore-database"),
+		ConnParams: connParams,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if givenURI != "" {
+		uri = os.ExpandEnv(givenURI)
+	}
+
+	return &MigrateConfig{
+		DatastoreEngine:         engine,
+		DatastoreURI:            uri,
 		CredentialsProviderName: cobrautil.MustGetString(cmd, "datastore-credentials-provider-name"),
 		SpannerCredentialsFile:  cobrautil.MustGetStringExpanded(cmd, "datastore-spanner-credentials"),
 		SpannerEmulatorHost:     cobrautil.MustGetString(cmd, "datastore-spanner-emulator-host"),
@@ -64,9 +103,7 @@ func migrateRun(cmd *cobra.Command, args []string) error {
 		Timeout:                 cobrautil.MustGetDuration(cmd, "migration-timeout"),
 		BatchSize:               cobrautil.MustGetUint64(cmd, "migration-backfill-batch-size"),
 		ExtraConfig:             extraConfig,
-	}
-
-	return migration.Run(cmd.Context(), cfg, args[0])
+	}, nil
 }
 
 func RegisterHeadFlags(cmd *cobra.Command) {

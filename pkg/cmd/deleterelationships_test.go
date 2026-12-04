@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/google/go-cmp/cmp"
+	"github.com/jackc/pgx/v5"
 	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
@@ -382,6 +386,37 @@ func TestRedactedTarget(t *testing.T) {
 			excludes: []string{"hunter2", "root:", "sslmode"},
 		},
 		{
+			name:   "mysql dsn shows the address and database only",
+			engine: "mysql",
+			// A DSN is not a URL: read as one, this password becomes the host.
+			uri:      "root:" + "//secret-token/suffix@tcp(mysql-prod.internal:3306)/spicedb?parseTime=true&tls=true",
+			expected: "mysql (tcp(mysql-prod.internal:3306)/spicedb)",
+		},
+		{
+			name:     "a mysql dsn the driver panics on falls back to the engine alone",
+			engine:   "mysql",
+			uri:      "root@tcp(mysql-prod.internal:3306)/spicedb?strict=false",
+			expected: "mysql",
+		},
+		{
+			name:     "unparseable mysql dsn falls back to the engine alone",
+			engine:   "mysql",
+			uri:      "root:" + "secret-token@tcp(mysql-prod.internal:3306",
+			expected: "mysql",
+		},
+		{
+			name:     "a newline decoded from a mysql database name is escaped",
+			engine:   "mysql",
+			uri:      "root@tcp(mysql-prod.internal:3306)/demo%0Asecond-line",
+			expected: `mysql (tcp(mysql-prod.internal:3306)/demo\nsecond-line)`,
+		},
+		{
+			name:     "control characters decoded from a postgres database name are escaped",
+			engine:   "postgres",
+			uri:      "postgres://pg-prod.internal:5432/demo%0Asecond-line%1B[2K",
+			expected: `postgres (postgres://pg-prod.internal:5432/demo\nsecond-line\x1b[2K)`,
+		},
+		{
 			name:     "unparseable uri falls back to the engine alone",
 			engine:   "postgres",
 			uri:      "://not a valid uri",
@@ -404,6 +439,150 @@ func TestRedactedTarget(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPrintable asserts that whatever cannot be seen in a terminal is shown as an
+// escape, and that no two values are shown the same way.
+func TestPrintable(t *testing.T) {
+	tests := []struct {
+		name     string
+		value    string
+		expected string
+	}{
+		{name: "plain text", value: "spicedb", expected: "spicedb"},
+		{name: "printable text outside ASCII", value: "données 日本", expected: "données 日本"},
+		{name: "a space", value: "spice db", expected: "spice db"},
+		{name: "a no-break space", value: "spice\u00a0db", expected: `spice\u00a0db`},
+		{name: "an em space", value: "spice\u2003db", expected: `spice\u2003db`},
+		{name: "a line feed", value: "spice\ndb", expected: `spice\ndb`},
+		{name: "an escape character", value: "spice\x1bdb", expected: `spice\x1bdb`},
+		{name: "a line separator", value: "spice\u2028db", expected: `spice\u2028db`},
+		{name: "a zero-width space", value: "spice\u200bdb", expected: `spice\u200bdb`},
+		{name: "a right-to-left override", value: "spice\u202edb", expected: `spice\u202edb`},
+		{name: "a language tag", value: "spice\U000e0001db", expected: `spice\U000e0001db`},
+		{name: "a byte that is not UTF-8", value: "spice\xffdb", expected: `spice\xffdb`},
+		{name: "the replacement character", value: "spice\ufffddb", expected: "spice\ufffddb"},
+		{name: "a backslash", value: `spice\db`, expected: `spice\\db`},
+		{name: "text that looks like an escape", value: `spice\u00a0db`, expected: `spice\\u00a0db`},
+	}
+
+	shown := make(map[string]string, len(tests))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := printable(tt.value)
+			require.Equal(t, tt.expected, got)
+
+			other, ok := shown[got]
+			require.False(t, ok, "%q is shown the same way as %q", tt.name, other)
+			shown[got] = tt.name
+		})
+	}
+}
+
+// TestDeletionTargetShowsInvisibleCharacters asserts that two database names which
+// differ only in a character that looks like a space are told apart in the target.
+func TestDeletionTargetShowsInvisibleCharacters(t *testing.T) {
+	target := func(database string) string {
+		target, err := deletionTarget(&dscmd.Config{Engine: "postgres", Host: "db-prod.internal", Username: "root", Database: database})
+		require.NoError(t, err)
+		return target
+	}
+
+	require.Equal(t, "postgres (db-prod.internal:5432/spice db)", target("spice db"))
+	require.Equal(t, `postgres (db-prod.internal:5432/spice\u00a0db)`, target("spice\u00a0db"))
+}
+
+// TestDeletionTargetFromGranularFlags asserts that the target shown for confirmation
+// is the one the driver connects to, for every engine that supports the granular
+// connection flags.
+//
+//nolint:gosec // the credentials below are fixtures, not real secrets
+func TestDeletionTargetFromGranularFlags(t *testing.T) {
+	tests := []struct {
+		name     string
+		cfg      dscmd.Config
+		expected string
+	}{
+		{name: "postgres", cfg: dscmd.Config{Engine: "postgres", Host: "db-prod.internal"}, expected: "postgres (db-prod.internal:5432/spicedb)"},
+		{name: "postgres with a port", cfg: dscmd.Config{Engine: "postgres", Host: "db-prod.internal", Port: "6432"}, expected: "postgres (db-prod.internal:6432/spicedb)"},
+		{name: "postgres with a bracketed IPv6 host", cfg: dscmd.Config{Engine: "postgres", Host: "[2001:db8::1]"}, expected: "postgres ([2001:db8::1]:5432/spicedb)"},
+		{name: "postgres with conn params", cfg: dscmd.Config{Engine: "postgres", Host: "db-prod.internal", ConnParams: []string{"sslmode=require,application_name=cleanup"}}, expected: "postgres (db-prod.internal:5432/spicedb)"},
+		{name: "cockroachdb", cfg: dscmd.Config{Engine: "cockroachdb", Host: "db-prod.internal"}, expected: "cockroachdb (db-prod.internal:26257/spicedb)"},
+		{name: "mysql", cfg: dscmd.Config{Engine: "mysql", Host: "db-prod.internal"}, expected: "mysql (db-prod.internal:3306/spicedb)"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := tt.cfg
+			cfg.Username = "root"
+			cfg.Password = "//secret-token/suffix"
+			cfg.Database = "spicedb"
+
+			target, err := deletionTarget(&cfg)
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, target)
+
+			// The target must describe what the driver makes of the connection string.
+			uri, err := dscmd.ConnectionURI(&cfg)
+			require.NoError(t, err)
+			var driverTarget string
+			if cfg.Engine == "mysql" {
+				parsed, err := mysqldriver.ParseDSN(uri)
+				require.NoError(t, err)
+				driverTarget = parsed.Addr + "/" + parsed.DBName
+			} else {
+				parsed, err := pgx.ParseConfig(uri)
+				require.NoError(t, err)
+				for _, fallback := range parsed.Fallbacks {
+					require.Equal(t, parsed.Host, fallback.Host)
+					require.Equal(t, parsed.Port, fallback.Port)
+				}
+				driverTarget = net.JoinHostPort(parsed.Host, strconv.Itoa(int(parsed.Port))) + "/" + parsed.Database
+			}
+			require.Equal(t, cfg.Engine+" ("+driverTarget+")", target)
+		})
+	}
+}
+
+// TestDeletionTargetRejectsFlagsThatWouldChangeTheTarget asserts that the inputs which
+// could make the delete run somewhere other than the target shown are refused before
+// any prompt.
+func TestDeletionTargetRejectsFlagsThatWouldChangeTheTarget(t *testing.T) {
+	tests := []struct {
+		name        string
+		change      func(cfg *dscmd.Config)
+		expectedErr string
+	}{
+		{name: "a conn param naming another host", change: func(cfg *dscmd.Config) { cfg.ConnParams = []string{"host=prod.internal"} }, expectedErr: `connection parameter "host" is not supported with --datastore-conn-param`},
+		{name: "a conn param changing the schema", change: func(cfg *dscmd.Config) { cfg.ConnParams = []string{"options=-c search_path=archive"} }, expectedErr: `connection parameter "options" is not supported with --datastore-conn-param`},
+		{name: "a port adding a second server", change: func(cfg *dscmd.Config) { cfg.Port = "5432,prod.internal:5432" }, expectedErr: "--datastore-port must be a number from 1 to 65535"},
+		{name: "a port adding a unix socket", change: func(cfg *dscmd.Config) { cfg.Port = "5432,/var/run/postgresql:5432" }, expectedErr: "--datastore-port must be a number from 1 to 65535"},
+		{name: "a host list", change: func(cfg *dscmd.Config) { cfg.Host = "staging.internal,prod.internal" }, expectedErr: "--datastore-host must be a single hostname or IP address"},
+		{name: "a database with a leading slash", change: func(cfg *dscmd.Config) { cfg.Database = "/archive" }, expectedErr: "--datastore-database must not contain a slash"},
+		{name: "a database left to the environment", change: func(cfg *dscmd.Config) { cfg.Database = "" }, expectedErr: "--datastore-database is required with --datastore-host"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &dscmd.Config{Engine: "postgres", Host: "staging.internal", Username: "root", Database: "spicedb"}
+			tt.change(cfg)
+
+			target, err := deletionTarget(cfg)
+			require.ErrorContains(t, err, tt.expectedErr)
+			require.Empty(t, target)
+		})
+	}
+}
+
+// TestDeletionTargetFromURI asserts that a supplied connection URI is still rendered by
+// redactedTarget.
+func TestDeletionTargetFromURI(t *testing.T) {
+	target, err := deletionTarget(&dscmd.Config{
+		Engine: "postgres",
+		URI:    "postgresql://root:" + "hunter2@pg-prod.internal:5432/spicedb?sslmode=verify-full",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "postgres (postgresql://pg-prod.internal:5432/spicedb)", target)
 }
 
 // TestLogBulkDeleteBatchIncludesCursor guards the wiring hazard flagged from
