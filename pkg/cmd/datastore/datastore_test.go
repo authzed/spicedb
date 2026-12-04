@@ -2,6 +2,7 @@ package datastore
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -9,6 +10,8 @@ import (
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5"
+	"github.com/jzelinskie/cobrautil/v2"
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
 
@@ -194,7 +197,7 @@ func TestBuildConnectionURI(t *testing.T) {
 		username    string
 		password    string
 		database    string
-		connParams  map[string]string
+		connParams  []string
 		expected    string
 		expectedErr string
 	}{
@@ -298,7 +301,7 @@ func TestBuildConnectionURI(t *testing.T) {
 			username:   "testuser",
 			password:   "testpass",
 			database:   "testdb",
-			connParams: map[string]string{"sslmode": "require", "application_name": "spicedb"},
+			connParams: []string{"sslmode=require", "application_name=spicedb"},
 			expected:   "postgres://testuser:testpass@localhost:5432/testdb?application_name=spicedb&sslmode=require",
 		},
 		{
@@ -308,7 +311,7 @@ func TestBuildConnectionURI(t *testing.T) {
 			port:       "26257",
 			username:   "root",
 			database:   "defaultdb",
-			connParams: map[string]string{"sslmode": "verify-full", "sslrootcert": "/certs/ca.crt"},
+			connParams: []string{"sslmode=verify-full", "sslrootcert=/certs/ca.crt"},
 			expected:   "postgres://root@localhost:26257/defaultdb?sslmode=verify-full&sslrootcert=%2Fcerts%2Fca.crt",
 		},
 		{
@@ -319,18 +322,28 @@ func TestBuildConnectionURI(t *testing.T) {
 			username:   "root",
 			password:   "rootpass",
 			database:   "mydb",
-			connParams: map[string]string{"tls": "skip-verify", "charset": "utf8mb4"},
-			expected:   "root:rootpass@tcp(localhost:3306)/mydb?parseTime=true&charset=utf8mb4&tls=skip-verify",
+			connParams: []string{"tls=skip-verify", "charset=utf8mb4"},
+			expected:   "root:rootpass@tcp(localhost:3306)/mydb?charset=utf8mb4&parseTime=true&tls=skip-verify",
 		},
 		{
-			name:       "mysql connection params can override parseTime",
+			name:        "mysql rejects parseTime=false, which the datastore cannot use",
+			engine:      MySQLEngine,
+			host:        "localhost",
+			port:        "3306",
+			username:    "root",
+			database:    "mydb",
+			connParams:  []string{"parseTime=false"},
+			expectedErr: `connection parameter "parseTime" must be true`,
+		},
+		{
+			name:       "mysql accepts an explicit parseTime=true",
 			engine:     MySQLEngine,
 			host:       "localhost",
 			port:       "3306",
 			username:   "root",
 			database:   "mydb",
-			connParams: map[string]string{"parseTime": "false"},
-			expected:   "root@tcp(localhost:3306)/mydb",
+			connParams: []string{"parseTime=true"},
+			expected:   "root@tcp(localhost:3306)/mydb?parseTime=true",
 		},
 		{
 			name:        "mysql rejects a non-boolean parseTime",
@@ -339,8 +352,55 @@ func TestBuildConnectionURI(t *testing.T) {
 			port:        "3306",
 			username:    "root",
 			database:    "mydb",
-			connParams:  map[string]string{"parseTime": "yes-please"},
-			expectedErr: "invalid value for connection parameter `parseTime`",
+			connParams:  []string{"parseTime=yes-please"},
+			expectedErr: `invalid value for connection parameter "parseTime"`,
+		},
+		{
+			name:        "mysql rejects a parameter value that is not DSN-encoded",
+			engine:      MySQLEngine,
+			host:        "localhost",
+			username:    "root",
+			database:    "mydb",
+			connParams:  []string{"loc=Asia/Tokyo"},
+			expectedErr: `connection parameter "loc" must be URL-encoded as it would be in a MySQL DSN`,
+		},
+		{
+			name:        "mysql rejects a username that a DSN cannot represent",
+			engine:      MySQLEngine,
+			host:        "localhost",
+			username:    "svc:reader",
+			password:    "rootpass",
+			database:    "mydb",
+			expectedErr: "the value of --datastore-username cannot be represented in a MySQL DSN",
+		},
+		{
+			name:        "a connection param without a value separator is rejected",
+			engine:      PostgresEngine,
+			host:        "localhost",
+			connParams:  []string{"sslmode=require", "sslmode"},
+			expectedErr: "--datastore-conn-param entry 2 must be formatted as key=value",
+		},
+		{
+			name:        "a connection param without a key is rejected",
+			engine:      PostgresEngine,
+			host:        "localhost",
+			connParams:  []string{"=require"},
+			expectedErr: "--datastore-conn-param entry 1 must be formatted as key=value",
+		},
+		{
+			name:        "a repeated connection param is rejected",
+			engine:      PostgresEngine,
+			host:        "localhost",
+			connParams:  []string{"sslmode=require", "sslmode=disable"},
+			expectedErr: `connection parameter "sslmode" is specified more than once`,
+		},
+		{
+			name:       "a connection param value may contain an equals sign",
+			engine:     PostgresEngine,
+			host:       "localhost",
+			database:   "testdb",
+			connParams: []string{"options=-c statement_timeout=5s"},
+			expected:   "postgres://localhost:5432/testdb?options=-c%20statement_timeout%3D5s",
 		},
 		{
 			name:        "unsupported engine returns an error",
@@ -428,7 +488,7 @@ func TestBuildConnectionURIParsesForDriver(t *testing.T) {
 	)
 
 	t.Run("postgres", func(t *testing.T) {
-		uri, err := buildConnectionURI(PostgresEngine, "localhost", "5432", username, password, "testdb", map[string]string{"sslmode": "require"})
+		uri, err := buildConnectionURI(PostgresEngine, "localhost", "5432", username, password, "testdb", []string{"sslmode=require"})
 		require.NoError(t, err)
 
 		cfg, err := pgx.ParseConfig(uri)
@@ -441,7 +501,7 @@ func TestBuildConnectionURIParsesForDriver(t *testing.T) {
 	})
 
 	t.Run("mysql", func(t *testing.T) {
-		dsn, err := buildConnectionURI(MySQLEngine, "localhost", "3306", username, password, "mydb", map[string]string{"charset": "utf8mb4"})
+		dsn, err := buildConnectionURI(MySQLEngine, "localhost", "3306", username, password, "mydb", []string{"charset=utf8mb4"})
 		require.NoError(t, err)
 
 		cfg, err := mysqldriver.ParseDSN(dsn)
@@ -452,6 +512,86 @@ func TestBuildConnectionURIParsesForDriver(t *testing.T) {
 		require.Equal(t, "localhost:3306", cfg.Addr)
 		require.True(t, cfg.ParseTime)
 	})
+}
+
+// TestBuildConnectionURIRejectsParamsThatOverrideGranularFlags guards against a
+// connection param redirecting the connection: pgx lets a query parameter such as host
+// take precedence over the URI authority built from the granular flags.
+func TestBuildConnectionURIRejectsParamsThatOverrideGranularFlags(t *testing.T) {
+	for param, flag := range map[string]string{
+		"host":     "--datastore-host",
+		"port":     "--datastore-port",
+		"user":     "--datastore-username",
+		"password": "--datastore-password",
+		"dbname":   "--datastore-database",
+		"database": "--datastore-database",
+	} {
+		for _, engine := range []string{PostgresEngine, CockroachEngine} {
+			t.Run(engine+"/"+param, func(t *testing.T) {
+				_, err := buildConnectionURI(engine, "staging", "", "testuser", "", "testdb", []string{param + "=overriding-value"})
+				require.ErrorContains(t, err, fmt.Sprintf("connection parameter %q cannot be set with --datastore-conn-param; use %s instead", param, flag))
+				require.NotContains(t, err.Error(), "overriding-value")
+			})
+		}
+	}
+}
+
+// TestBuildConnectionURIParamsKeepTheirMeaning asserts that connection param values
+// reach the driver as they were given.
+func TestBuildConnectionURIParamsKeepTheirMeaning(t *testing.T) {
+	t.Run("postgres values with spaces and plus signs", func(t *testing.T) {
+		uri, err := buildConnectionURI(PostgresEngine, "localhost", "", "testuser", "", "testdb", []string{
+			"application_name=Spice DB",
+			"options=-c search_path=a+b",
+		})
+		require.NoError(t, err)
+
+		cfg, err := pgx.ParseConfig(uri)
+		require.NoError(t, err)
+		require.Equal(t, "Spice DB", cfg.RuntimeParams["application_name"])
+		require.Equal(t, "-c search_path=a+b", cfg.RuntimeParams["options"])
+	})
+
+	t.Run("mysql driver options and system variables", func(t *testing.T) {
+		dsn, err := buildConnectionURI(MySQLEngine, "localhost", "", "root", "", "mydb", []string{
+			"charset=utf8mb4,utf8",
+			"loc=Asia%2FTokyo",
+			"tls=skip-verify",
+			"sql_mode=%27ANSI_QUOTES%2CNO_BACKSLASH_ESCAPES%27",
+		})
+		require.NoError(t, err)
+
+		cfg, err := mysqldriver.ParseDSN(dsn)
+		require.NoError(t, err)
+		require.Equal(t, "Asia/Tokyo", cfg.Loc.String())
+		require.Equal(t, "skip-verify", cfg.TLSConfig)
+		require.Equal(t, map[string]string{"sql_mode": "'ANSI_QUOTES,NO_BACKSLASH_ESCAPES'"}, cfg.Params)
+		// The charset list is not exported by the driver, so it is checked as written.
+		require.Contains(t, dsn, "charset=utf8mb4,utf8&")
+	})
+}
+
+// TestBuildConnectionURIErrorsOmitValues asserts that a rejected connection param is
+// identified by key or position only, since its value can be a secret.
+func TestBuildConnectionURIErrorsOmitValues(t *testing.T) {
+	const secret = "s3cr3t-value"
+
+	for name, tc := range map[string]struct {
+		engine string
+		param  string
+	}{
+		"no separator":          {PostgresEngine, secret},
+		"reserved postgres key": {PostgresEngine, "password=" + secret},
+		"invalid mysql bool":    {MySQLEngine, "parseTime=" + secret},
+		"invalid mysql tls":     {MySQLEngine, "tls=" + secret},
+		"unencoded mysql value": {MySQLEngine, "loc=" + secret + "/x"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := buildConnectionURI(tc.engine, "localhost", "", "testuser", "", "testdb", []string{tc.param})
+			require.Error(t, err)
+			require.NotContains(t, err.Error(), secret)
+		})
+	}
 }
 
 //nolint:gosec // the credentials below are fixtures, not real secrets
@@ -489,13 +629,23 @@ func TestConnectionURI(t *testing.T) {
 		},
 		{
 			name:        "uri and conn params together are rejected",
-			config:      &Config{Engine: PostgresEngine, URI: "postgres://example.com/spicedb", ConnParams: map[string]string{"sslmode": "require"}},
+			config:      &Config{Engine: PostgresEngine, URI: "postgres://example.com/spicedb", ConnParams: []string{"sslmode=require"}},
 			expectedErr: "cannot specify both --datastore-conn-uri and --datastore-conn-param",
 		},
 		{
 			name:        "every conflicting flag is named",
-			config:      &Config{Engine: PostgresEngine, URI: "postgres://example.com/spicedb", Host: "localhost", Port: "5432", Username: "u", Password: "p", Database: "d", ConnParams: map[string]string{"sslmode": "require"}},
+			config:      &Config{Engine: PostgresEngine, URI: "postgres://example.com/spicedb", Host: "localhost", Port: "5432", Username: "u", Password: "p", Database: "d", ConnParams: []string{"sslmode=require"}},
 			expectedErr: "cannot specify both --datastore-conn-uri and --datastore-host, --datastore-port, --datastore-username, --datastore-password, --datastore-database, --datastore-conn-param",
+		},
+		{
+			name:        "empty granular values are treated as unset",
+			config:      &Config{Engine: PostgresEngine, URI: "postgres://example.com/spicedb", Host: "", Password: "", ConnParams: []string{}},
+			expectedURI: "postgres://example.com/spicedb",
+		},
+		{
+			name:        "uri and a malformed conn param together are rejected",
+			config:      &Config{Engine: PostgresEngine, URI: "postgres://example.com/spicedb", ConnParams: []string{"sslmode"}},
+			expectedErr: "cannot specify both --datastore-conn-uri and --datastore-conn-param",
 		},
 		{
 			name:        "granular params without a host are rejected",
@@ -537,6 +687,46 @@ func TestNewDatastoreRejectsUnsupportedEngineForGranularParams(t *testing.T) {
 		WithHost("localhost"),
 	)
 	require.ErrorContains(t, err, `datastore engine "memory" does not support granular connection parameters`)
+}
+
+func TestNewDatastoreAcceptsConnParamsOptionOnDefaultConfig(t *testing.T) {
+	_, err := NewDatastore(t.Context(),
+		WithEngine(MemoryEngine),
+		WithHost("localhost"),
+		WithConnParams("sslmode=require"),
+	)
+	require.ErrorContains(t, err, `datastore engine "memory" does not support granular connection parameters`)
+}
+
+// TestGranularFlagsFromEnvironmentAreValidated asserts that a malformed value supplied
+// through the environment is reported rather than dropped, which would leave the
+// connection without an option such as sslmode.
+func TestGranularFlagsFromEnvironmentAreValidated(t *testing.T) {
+	t.Setenv("SPICEDB_DATASTORE_HOST", "db.example.com")
+	t.Setenv("SPICEDB_DATASTORE_CONN_PARAM", "sslmode")
+
+	cmd := &cobra.Command{Use: "test"}
+	opts := DefaultDatastoreConfig()
+	require.NoError(t, RegisterDatastoreFlags(cmd.Flags(), opts))
+	require.NoError(t, cmd.Flags().Parse([]string{"--datastore-engine=postgres"}))
+	require.NoError(t, cobrautil.SyncViperPreRunE("spicedb")(cmd, nil))
+
+	_, err := ConnectionURI(opts)
+	require.ErrorContains(t, err, "--datastore-conn-param entry 1 must be formatted as key=value")
+}
+
+func TestGranularFlagsFromEnvironmentConflictWithURI(t *testing.T) {
+	t.Setenv("SPICEDB_DATASTORE_CONN_URI", "postgres://example.com/spicedb")
+	t.Setenv("SPICEDB_DATASTORE_HOST", "db.example.com")
+
+	cmd := &cobra.Command{Use: "test"}
+	opts := DefaultDatastoreConfig()
+	require.NoError(t, RegisterDatastoreFlags(cmd.Flags(), opts))
+	require.NoError(t, cmd.Flags().Parse([]string{"--datastore-engine=postgres"}))
+	require.NoError(t, cobrautil.SyncViperPreRunE("spicedb")(cmd, nil))
+
+	_, err := ConnectionURI(opts)
+	require.ErrorContains(t, err, "cannot specify both --datastore-conn-uri and --datastore-host")
 }
 
 func TestRegisterDatastoreFlagsIncludesGranularFlags(t *testing.T) {

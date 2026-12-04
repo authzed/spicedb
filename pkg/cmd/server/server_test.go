@@ -837,7 +837,7 @@ func TestDebugMapRedactsGranularDatastoreCredentials(t *testing.T) {
 		DatastoreConfig: datastore.Config{
 			Host:       "db.example.com",
 			Password:   "hunter2-password",
-			ConnParams: map[string]string{"sslpassword": "hunter2-sslpassword"},
+			ConnParams: []string{"sslpassword=hunter2-sslpassword"},
 		},
 	}
 	out := fmt.Sprintln(c.FlatDebugMap())

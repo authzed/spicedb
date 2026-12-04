@@ -445,14 +445,14 @@ func WithDatabase(database string) ConfigOption {
 }
 
 // WithConnParams returns an option that can append ConnParamss to Config.ConnParams
-func WithConnParams(key string, value string) ConfigOption {
+func WithConnParams(connParams string) ConfigOption {
 	return func(c *Config) {
-		c.ConnParams[key] = value
+		c.ConnParams = append(c.ConnParams, connParams)
 	}
 }
 
 // SetConnParams returns an option that can set ConnParams on a Config
-func SetConnParams(connParams map[string]string) ConfigOption {
+func SetConnParams(connParams []string) ConfigOption {
 	return func(c *Config) {
 		c.ConnParams = connParams
 	}

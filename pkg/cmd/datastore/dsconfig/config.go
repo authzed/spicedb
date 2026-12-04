@@ -80,12 +80,13 @@ type Config struct {
 	URI    string `debugmap:"sensitive"`
 
 	// Granular connection parameters, used to build URI when it is not set.
-	Host       string            `debugmap:"visible"`
-	Port       string            `debugmap:"visible"`
-	Username   string            `debugmap:"visible"`
-	Password   string            `debugmap:"sensitive"`
-	Database   string            `debugmap:"visible"`
-	ConnParams map[string]string `debugmap:"sensitive"`
+	Host     string `debugmap:"visible"`
+	Port     string `debugmap:"visible"`
+	Username string `debugmap:"visible"`
+	Password string `debugmap:"sensitive"`
+	Database string `debugmap:"visible"`
+	// ConnParams holds engine-specific connection options as key=value entries.
+	ConnParams []string `debugmap:"sensitive"`
 
 	GCWindow                    time.Duration `debugmap:"visible" default:"24h"`
 	LegacyFuzzing               time.Duration `debugmap:"visible" default:"-1ns"`
@@ -207,6 +208,9 @@ func (c *Config) SetDefaults() {
 	if c.ReadReplicaURIs == nil {
 		c.ReadReplicaURIs = []string{}
 	}
+	if c.ConnParams == nil {
+		c.ConnParams = []string{}
+	}
 	if c.AllowedMigrations == nil {
 		c.AllowedMigrations = []string{}
 	}
@@ -233,6 +237,7 @@ func DefaultDatastoreConfig() *Config {
 		ReadReplicaConnPool:              *DefaultReadConnPool(),
 		OldReadReplicaConnPool:           *DefaultReadConnPool(),
 		ReadReplicaURIs:                  []string{},
+		ConnParams:                       []string{},
 		ReadOnly:                         false,
 		MaxRetries:                       10,
 		OverlapKey:                       "key",

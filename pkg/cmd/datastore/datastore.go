@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -76,12 +75,12 @@ func RegisterDatastoreFlagsWithPrefix(flagSet *pflag.FlagSet, prefix string, opt
 
 	// Granular connection parameters, used to build the URI. Mutually exclusive with
 	// datastore-conn-uri.
-	flagSet.StringVar(&opts.Host, flagName("datastore-host"), defaults.Host, "datastore host, as an alternative to datastore-conn-uri")
+	flagSet.StringVar(&opts.Host, flagName("datastore-host"), defaults.Host, "datastore host, as an alternative to datastore-conn-uri (Postgres, CockroachDB and MySQL only)")
 	flagSet.StringVar(&opts.Port, flagName("datastore-port"), defaults.Port, fmt.Sprintf("datastore port, used with datastore-host (default %q for postgres, %q for cockroachdb, %q for mysql)", defaultDatastorePorts[PostgresEngine], defaultDatastorePorts[CockroachEngine], defaultDatastorePorts[MySQLEngine]))
 	flagSet.StringVar(&opts.Username, flagName("datastore-username"), defaults.Username, "datastore username, used with datastore-host")
 	flagSet.StringVar(&opts.Password, flagName("datastore-password"), defaults.Password, "datastore password, used with datastore-host")
 	flagSet.StringVar(&opts.Database, flagName("datastore-database"), defaults.Database, "datastore database name, used with datastore-host")
-	flagSet.StringToStringVar(&opts.ConnParams, flagName("datastore-conn-param"), defaults.ConnParams, `engine-specific connection options appended to the connection URI built from datastore-host (e.g. "sslmode=require" for postgres, "tls=true" for mysql)`)
+	flagSet.StringArrayVar(&opts.ConnParams, flagName("datastore-conn-param"), []string{}, ConnParamFlagUsage)
 
 	flagSet.StringVar(&opts.CredentialsProviderName, flagName("datastore-credentials-provider-name"), defaults.CredentialsProviderName, fmt.Sprintf(`retrieve datastore credentials dynamically using (%s)`, datastore.CredentialsProviderOptions()))
 
@@ -238,64 +237,143 @@ var defaultDatastorePorts = map[string]string{
 	MySQLEngine:     "3306",
 }
 
+// ConnParamFlagUsage is the help text of the datastore-conn-param flag.
+const ConnParamFlagUsage = `engine-specific connection option as key=value, used with datastore-host; repeat the flag for more than one (e.g. "sslmode=require" for postgres, "tls=true" for mysql; mysql values are written as they would be in a DSN)`
+
+// postgresReservedConnParams maps the connection options that would override the
+// target or credentials of a Postgres or CockroachDB connection to the granular flag
+// that sets the same thing.
+var postgresReservedConnParams = map[string]string{
+	"host":     "datastore-host",
+	"port":     "datastore-port",
+	"user":     "datastore-username",
+	"password": "datastore-password",
+	"dbname":   "datastore-database",
+	"database": "datastore-database",
+}
+
+// parseConnParams splits key=value entries into a map. Its errors identify an entry by
+// position or key and never include a value, since values can be secrets.
+func parseConnParams(connParams []string) (map[string]string, error) {
+	parsed := make(map[string]string, len(connParams))
+	for i, param := range connParams {
+		key, value, found := strings.Cut(param, "=")
+		if !found || key == "" {
+			return nil, fmt.Errorf("--datastore-conn-param entry %d must be formatted as key=value", i+1)
+		}
+		if _, ok := parsed[key]; ok {
+			return nil, fmt.Errorf("connection parameter %q is specified more than once", key)
+		}
+		parsed[key] = value
+	}
+	return parsed, nil
+}
+
 // buildConnectionURI constructs a connection URI from granular connection parameters.
-// Any connParams are appended to the URI as driver options, so engine-specific settings
-// such as sslmode or tls can be supplied without falling back to a full connection URI.
-func buildConnectionURI(engine, host, port, username, password, database string, connParams map[string]string) (string, error) {
+// The connParams are key=value driver options, so engine-specific settings such as
+// sslmode or tls can be supplied without falling back to a full connection URI.
+func buildConnectionURI(engine, host, port, username, password, database string, connParams []string) (string, error) {
 	if port == "" {
 		port = defaultDatastorePorts[engine]
 	}
 
+	params, err := parseConnParams(connParams)
+	if err != nil {
+		return "", err
+	}
+
 	switch engine {
 	case PostgresEngine, CockroachEngine:
-		query := make(url.Values, len(connParams))
-		for name, value := range connParams {
-			query.Set(name, value)
-		}
-
-		uri := url.URL{
-			Scheme:   "postgres",
-			Host:     net.JoinHostPort(host, port),
-			Path:     database,
-			RawQuery: query.Encode(),
-		}
-		if username != "" {
-			uri.User = url.User(username)
-			if password != "" {
-				uri.User = url.UserPassword(username, password)
-			}
-		}
-		return uri.String(), nil
-
+		return buildPostgresURI(host, port, username, password, database, params)
 	case MySQLEngine:
-		// The MySQL DSN is not a URL: credentials are written verbatim and the driver
-		// does not percent-decode them, so the driver's own formatter is used here.
-		cfg := mysqldriver.NewConfig()
-		cfg.Net = "tcp"
-		cfg.Addr = net.JoinHostPort(host, port)
-		cfg.User = username
-		cfg.Passwd = password
-		cfg.DBName = database
-		// parseTime is required for the datastore to scan timestamps into time.Time.
-		cfg.ParseTime = true
-
-		cfg.Params = make(map[string]string, len(connParams))
-		for name, value := range connParams {
-			if name == "parseTime" {
-				parsed, err := strconv.ParseBool(value)
-				if err != nil {
-					return "", fmt.Errorf("invalid value for connection parameter `parseTime`: %w", err)
-				}
-				cfg.ParseTime = parsed
-				continue
-			}
-			cfg.Params[name] = value
-		}
-		return cfg.FormatDSN(), nil
-
+		return buildMySQLDSN(host, port, username, password, database, params)
 	default:
 		return "", fmt.Errorf("datastore engine %q does not support granular connection parameters; use --datastore-conn-uri instead", engine)
 	}
+}
+
+func buildPostgresURI(host, port, username, password, database string, params map[string]string) (string, error) {
+	query := make(url.Values, len(params))
+	for name, value := range params {
+		// A query parameter takes precedence over the same setting in the rest of the
+		// URI, so these would silently redirect the connection.
+		if flag, ok := postgresReservedConnParams[name]; ok {
+			return "", fmt.Errorf("connection parameter %q cannot be set with --datastore-conn-param; use --%s instead", name, flag)
+		}
+		query.Set(name, value)
+	}
+
+	uri := url.URL{
+		Scheme: "postgres",
+		Host:   net.JoinHostPort(host, port),
+		Path:   database,
+		// pgx does not decode "+" in a query value as a space.
+		RawQuery: strings.ReplaceAll(query.Encode(), "+", "%20"),
+	}
+	if username != "" {
+		uri.User = url.User(username)
+		if password != "" {
+			uri.User = url.UserPassword(username, password)
+		}
+	}
+	return uri.String(), nil
+}
+
+// buildMySQLDSN constructs a DSN with the driver's own parser and formatter, since a
+// MySQL DSN is not a URL: credentials are written verbatim, and whether a parameter
+// value is percent-decoded depends on the parameter.
+func buildMySQLDSN(host, port, username, password, database string, params map[string]string) (string, error) {
+	pairs := make([]string, 0, len(params))
+	for name, value := range params {
+		pair := name + "=" + value
+		if strings.ContainsAny(pair, "&/") {
+			return "", fmt.Errorf("connection parameter %q must be URL-encoded as it would be in a MySQL DSN", name)
+		}
+		// The driver's errors include the value, so they are not passed on.
+		if _, err := mysqldriver.ParseDSN("/?" + pair); err != nil {
+			return "", fmt.Errorf("invalid value for connection parameter %q", name)
+		}
+		pairs = append(pairs, pair)
+	}
+
+	cfg, err := mysqldriver.ParseDSN("/?" + strings.Join(pairs, "&"))
+	if err != nil {
+		return "", errors.New("invalid combination of connection parameters")
+	}
+
+	// parseTime is required for the datastore to scan timestamps into time.Time.
+	if _, ok := params["parseTime"]; ok && !cfg.ParseTime {
+		return "", errors.New(`connection parameter "parseTime" must be true for the MySQL datastore`)
+	}
+	cfg.ParseTime = true
+
+	cfg.Net = "tcp"
+	cfg.Addr = net.JoinHostPort(host, port)
+	cfg.User = username
+	cfg.Passwd = password
+	cfg.DBName = database
+	dsn := cfg.FormatDSN()
+
+	// Some values, such as a username containing a colon, cannot be written in a DSN.
+	// Reading the DSN back catches those before they connect as something else.
+	readBack, err := mysqldriver.ParseDSN(dsn)
+	if err != nil {
+		return "", errors.New("the granular connection parameters cannot be represented in a MySQL DSN; use --datastore-conn-uri instead")
+	}
+	for _, field := range []struct {
+		flag             string
+		intended, actual string
+	}{
+		{"datastore-host or --datastore-port", cfg.Addr, readBack.Addr},
+		{"datastore-username", username, readBack.User},
+		{"datastore-password", password, readBack.Passwd},
+		{"datastore-database", database, readBack.DBName},
+	} {
+		if field.intended != field.actual {
+			return "", fmt.Errorf("the value of --%s cannot be represented in a MySQL DSN", field.flag)
+		}
+	}
+	return dsn, nil
 }
 
 // granularConnFlagsSet returns the names of the granular connection flags that have
