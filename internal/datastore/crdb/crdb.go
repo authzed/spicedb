@@ -325,7 +325,7 @@ func (cds *crdbDatastore) schemaHashAtRevision(ctx context.Context, rev datastor
 		return row.Scan(&schemaHash)
 	}, query)
 	if err != nil {
-		if pgErr, ok := errors.AsType[*pgconn.PgError](err); errors.Is(err, pgx.ErrNoRows) || (ok && (pgErr.Code == pgerrcodeUndefinedTable || pgErr.Code == pgerrcodeInvalidCatalogName)) {
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); errors.Is(err, pgx.ErrNoRows) || (ok && (pgErr.Code == pgxcommon.PgMissingTable || pgErr.Code == pgerrcodeInvalidCatalogName)) {
 			return "", nil
 		}
 		return "", fmt.Errorf(errRevision, err)
@@ -333,12 +333,8 @@ func (cds *crdbDatastore) schemaHashAtRevision(ctx context.Context, rev datastor
 	return string(schemaHash), nil
 }
 
-const (
-	// pgerrcodeUndefinedTable is the SQLSTATE for a table that does not exist.
-	pgerrcodeUndefinedTable = "42P01"
-	// pgerrcodeInvalidCatalogName is the SQLSTATE for a database that does not exist.
-	pgerrcodeInvalidCatalogName = "3D000"
-)
+// pgerrcodeInvalidCatalogName is the SQLSTATE for a database that does not exist.
+const pgerrcodeInvalidCatalogName = "3D000"
 
 // CheckRevision verifies the given revision is within the software GC window. It
 // lives on the datastore (not the caching layer) because it is not a caching
