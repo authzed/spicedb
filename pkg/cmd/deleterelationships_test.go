@@ -395,6 +395,18 @@ func TestRedactedTarget(t *testing.T) {
 			expected: "mysql",
 		},
 		{
+			name:     "a newline decoded from a mysql database name is replaced",
+			engine:   "mysql",
+			uri:      "root@tcp(mysql-prod.internal:3306)/demo%0Asecond-line",
+			expected: "mysql (tcp(mysql-prod.internal:3306)/demo\uFFFDsecond-line)",
+		},
+		{
+			name:     "a newline decoded from a postgres database name is replaced",
+			engine:   "postgres",
+			uri:      "postgres://pg-prod.internal:5432/demo%0Asecond-line%1B[2K",
+			expected: "postgres (postgres://pg-prod.internal:5432/demo\uFFFDsecond-line\uFFFD[2K)",
+		},
+		{
 			name:     "unparseable uri falls back to the engine alone",
 			engine:   "postgres",
 			uri:      "://not a valid uri",

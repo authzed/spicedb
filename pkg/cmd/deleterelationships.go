@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/spf13/cobra"
@@ -323,7 +324,19 @@ func parseResumeCursor(raw string) (options.Cursor, error) {
 // own error), only the engine name is shown -- never a raw or partially
 // redacted URI. A MySQL DSN is read with the driver's parser, and only its
 // network, address, and database name are shown.
+//
+// Characters that are not printable are replaced, so that a decoded value such
+// as a database name cannot add lines to the prompt.
 func redactedTarget(engine, uri string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return unicode.ReplacementChar
+	}, connectionTarget(engine, uri))
+}
+
+func connectionTarget(engine, uri string) string {
 	if uri == "" {
 		return engine
 	}
