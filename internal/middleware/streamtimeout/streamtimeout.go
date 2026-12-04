@@ -3,6 +3,7 @@ package streamtimeout
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc"
@@ -42,8 +43,12 @@ func WithExemptMethods(methods ...string) Option {
 // MustStreamServerInterceptor returns a new stream server interceptor that cancels the context
 // after a timeout if the stream has been inactive. Messages sent to the client and messages
 // received from it both count as activity, so the timeout bounds inactivity rather than the
-// total duration of the call. The timer is stopped once the stream stops making progress in
-// either direction, including when the client half-closes and RecvMsg returns io.EOF.
+// total duration of the call.
+//
+// The timeout stops applying, for the rest of the call, once the client half-closes (RecvMsg
+// returns io.EOF) or the stream fails in either direction. A handler is therefore not bounded
+// while it finishes its work after the client is done sending, and later sends do not start
+// the timer again. The timer is also stopped when the handler returns.
 func MustStreamServerInterceptor(timeout time.Duration, opts ...Option) grpc.StreamServerInterceptor {
 	if timeout <= 0 {
 		panic("timeout must be >= 0 for streaming timeout interceptor")
@@ -59,10 +64,18 @@ func MustStreamServerInterceptor(timeout time.Duration, opts ...Option) grpc.Str
 		}
 		ctx := stream.Context()
 		withCancel, internalCancelFn := context.WithCancelCause(ctx)
-		timer := time.AfterFunc(timeout, func() {
-			internalCancelFn(spiceerrors.WithCodeAndDetailsAsError(fmt.Errorf("operation took longer than allowed %v to complete", timeout), codes.DeadlineExceeded))
+		wrapper := &activityWrapper{ServerStream: stream, ctx: withCancel, timeout: timeout}
+
+		wrapper.mu.Lock()
+		wrapper.timer = time.AfterFunc(timeout, func() {
+			// The timer may have been stopped while this callback was starting.
+			if wrapper.stop() {
+				internalCancelFn(spiceerrors.WithCodeAndDetailsAsError(fmt.Errorf("operation took longer than allowed %v to complete", timeout), codes.DeadlineExceeded))
+			}
 		})
-		wrapper := &activityWrapper{stream, withCancel, timer, timeout}
+		wrapper.mu.Unlock()
+		defer wrapper.stop()
+
 		return handler(srv, wrapper)
 	}
 }
@@ -71,8 +84,37 @@ type activityWrapper struct {
 	grpc.ServerStream
 
 	ctx     context.Context
-	timer   *time.Timer
 	timeout time.Duration
+
+	// mu makes stopping final: SendMsg and RecvMsg may run concurrently, and
+	// activity on one must not restart a timer that the other has stopped.
+	mu      sync.Mutex
+	timer   *time.Timer
+	stopped bool
+}
+
+// active restarts the timer, unless it has been stopped.
+func (s *activityWrapper) active() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.stopped {
+		s.timer.Reset(s.timeout)
+	}
+}
+
+// stop stops the timer for the rest of the call, and reports whether this call
+// is the one that stopped it.
+func (s *activityWrapper) stop() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.stopped {
+		return false
+	}
+	s.stopped = true
+	s.timer.Stop()
+	return true
 }
 
 func (s *activityWrapper) Context() context.Context {
@@ -80,15 +122,15 @@ func (s *activityWrapper) Context() context.Context {
 }
 
 func (s *activityWrapper) SetTrailer(_ metadata.MD) {
-	s.timer.Stop()
+	s.stop()
 }
 
 func (s *activityWrapper) SendMsg(m any) error {
 	err := s.ServerStream.SendMsg(m)
 	if err != nil {
-		s.timer.Stop()
+		s.stop()
 	} else {
-		s.timer.Reset(s.timeout)
+		s.active()
 	}
 	return err
 }
@@ -101,9 +143,9 @@ func (s *activityWrapper) SendMsg(m any) error {
 func (s *activityWrapper) RecvMsg(m any) error {
 	err := s.ServerStream.RecvMsg(m)
 	if err != nil {
-		s.timer.Stop()
+		s.stop()
 	} else {
-		s.timer.Reset(s.timeout)
+		s.active()
 	}
 	return err
 }

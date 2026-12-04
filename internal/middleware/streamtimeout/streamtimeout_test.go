@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/testing/testpb"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	"google.golang.org/grpc"
@@ -229,6 +231,117 @@ func TestTimeoutStopsAfterClientHalfClose(t *testing.T) {
 			time.Sleep(10 * timeout)
 			synctest.Wait()
 			require.NoError(t, stream.Context().Err(), "canceled after client half-close")
+		})
+	})
+}
+
+func TestTimerStoppedWhenHandlerReturns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = 100 * time.Millisecond
+
+		var ctx context.Context
+		runInterceptor(t, timeout, func() error { return nil }, func(stream grpc.ServerStream) {
+			// The send leaves the timer pending when the handler returns.
+			require.NoError(t, stream.SendMsg(nil))
+			ctx = stream.Context()
+		})
+
+		time.Sleep(10 * timeout)
+		synctest.Wait()
+		require.NoError(t, ctx.Err(), "timer fired after the handler returned")
+	})
+}
+
+func TestTimerStoppedWhenHandlerPanics(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = 100 * time.Millisecond
+
+		var ctx context.Context
+		require.Panics(t, func() {
+			runInterceptor(t, timeout, func() error { return nil }, func(stream grpc.ServerStream) {
+				require.NoError(t, stream.SendMsg(nil))
+				ctx = stream.Context()
+				panic("handler panic")
+			})
+		})
+
+		time.Sleep(10 * timeout)
+		synctest.Wait()
+		require.NoError(t, ctx.Err(), "timer fired after the handler panicked")
+	})
+}
+
+func TestSendAfterClientHalfCloseDoesNotRestartTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = 100 * time.Millisecond
+
+		runInterceptor(t, timeout, func() error { return io.EOF }, func(stream grpc.ServerStream) {
+			require.ErrorIs(t, stream.RecvMsg(nil), io.EOF)
+			require.NoError(t, stream.SendMsg(nil))
+
+			time.Sleep(10 * timeout)
+			synctest.Wait()
+			require.NoError(t, stream.Context().Err(), "send restarted the timeout after client half-close")
+		})
+	})
+}
+
+// TestConcurrentSendsAndClientHalfClose checks that the outcome of a half-close
+// does not depend on how it interleaves with sends from another goroutine.
+func TestConcurrentSendsAndClientHalfClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = 100 * time.Millisecond
+
+		runInterceptor(t, timeout, func() error { return io.EOF }, func(stream grpc.ServerStream) {
+			var wg sync.WaitGroup
+			for range 8 {
+				wg.Go(func() {
+					for range 100 {
+						assert.NoError(t, stream.SendMsg(nil))
+					}
+				})
+			}
+			wg.Go(func() {
+				assert.ErrorIs(t, stream.RecvMsg(nil), io.EOF)
+			})
+			wg.Wait()
+
+			time.Sleep(10 * timeout)
+			synctest.Wait()
+			require.NoError(t, stream.Context().Err(), "concurrent send restarted the timeout after client half-close")
+		})
+	})
+}
+
+// TestConcurrentSendsAndReceivesTimeOutOnceIdle checks that concurrent activity in
+// both directions leaves the timer running, counted from the last message.
+func TestConcurrentSendsAndReceivesTimeOutOnceIdle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = 100 * time.Millisecond
+
+		runInterceptor(t, timeout, func() error { return nil }, func(stream grpc.ServerStream) {
+			var wg sync.WaitGroup
+			for range 4 {
+				wg.Go(func() {
+					for range 100 {
+						assert.NoError(t, stream.SendMsg(nil))
+					}
+				})
+				wg.Go(func() {
+					for range 100 {
+						assert.NoError(t, stream.RecvMsg(nil))
+					}
+				})
+			}
+			wg.Wait()
+
+			time.Sleep(timeout - time.Millisecond)
+			synctest.Wait()
+			require.NoError(t, stream.Context().Err())
+
+			time.Sleep(time.Millisecond)
+			synctest.Wait()
+			require.ErrorIs(t, stream.Context().Err(), context.Canceled)
 		})
 	})
 }
