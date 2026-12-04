@@ -599,16 +599,18 @@ func TestCompile(t *testing.T) {
 			"",
 			[]SchemaDefinition{
 				namespace.Namespace("sometenant/complex",
-					namespace.MustRelation("foos",
-						namespace.Exclusion(
-							namespace.Rewrite(
-								namespace.Union(
-									namespace.ComputedUserset("bars"),
-									namespace.ComputedUserset("bazs"),
+					namespace.MustWithMixedOperators(
+						namespace.MustRelation("foos",
+							namespace.Exclusion(
+								namespace.Rewrite(
+									namespace.Union(
+										namespace.ComputedUserset("bars"),
+										namespace.ComputedUserset("bazs"),
+									),
 								),
+								namespace.ComputedUserset("mehs"),
 							),
-							namespace.ComputedUserset("mehs"),
-						),
+						), 1, 22,
 					),
 				),
 			},
@@ -631,6 +633,24 @@ func TestCompile(t *testing.T) {
 									namespace.ComputedUserset("mehs"),
 								),
 							),
+						),
+					),
+				),
+			},
+		},
+		{
+			"top-level parens permission",
+			withTenantPrefix,
+			`definition complex {
+				permission foos = (bars + bazs);
+			}`,
+			"",
+			[]SchemaDefinition{
+				namespace.Namespace("sometenant/complex",
+					namespace.MustRelation("foos",
+						namespace.Union(
+							namespace.ComputedUserset("bars"),
+							namespace.ComputedUserset("bazs"),
 						),
 					),
 				),
@@ -1532,6 +1552,32 @@ func TestSuperLargeCaveatCompile(t *testing.T) {
 // TestCompileMultipleCaveats ensures each caveat definition is compiled in its
 // own parameter environment: parameter names may be reused across caveats, and
 // a caveat may never reference a parameter belonging to another caveat.
+func TestParenthesesDoNotChangeSourcePositions(t *testing.T) {
+	compiled, err := Compile(InputSchema{
+		input.Source("sometest"),
+		"definition complex {\n\tpermission foos = ((bars + bazs) & (mehs))\n}",
+	}, AllowUnprefixedObjectType())
+	require.NoError(t, err)
+
+	requirePosition := func(position *core.SourcePosition, column uint64) {
+		t.Helper()
+		testutil.RequireProtoEqual(t, &core.SourcePosition{
+			ZeroIndexedLineNumber:     1,
+			ZeroIndexedColumnPosition: column,
+		}, position, "mismatched position")
+	}
+
+	// Positions are those of the expressions found inside the parentheses.
+	rewrite := compiled.ObjectDefinitions[0].Relation[0].UsersetRewrite
+	requirePosition(rewrite.SourcePosition, 20)
+
+	children := rewrite.GetIntersection().Child
+	require.Len(t, children, 2)
+	requirePosition(children[0].SourcePosition, 21)
+	requirePosition(children[0].GetUsersetRewrite().SourcePosition, 21)
+	requirePosition(children[1].SourcePosition, 37)
+}
+
 func TestCompileMultipleCaveats(t *testing.T) {
 	compiled, err := Compile(InputSchema{
 		input.Source("sometest"), `
