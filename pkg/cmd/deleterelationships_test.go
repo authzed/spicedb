@@ -405,16 +405,16 @@ func TestRedactedTarget(t *testing.T) {
 			expected: "mysql",
 		},
 		{
-			name:     "a newline decoded from a mysql database name is replaced",
+			name:     "a newline decoded from a mysql database name is escaped",
 			engine:   "mysql",
 			uri:      "root@tcp(mysql-prod.internal:3306)/demo%0Asecond-line",
-			expected: "mysql (tcp(mysql-prod.internal:3306)/demo\uFFFDsecond-line)",
+			expected: `mysql (tcp(mysql-prod.internal:3306)/demo\nsecond-line)`,
 		},
 		{
-			name:     "a newline decoded from a postgres database name is replaced",
+			name:     "control characters decoded from a postgres database name are escaped",
 			engine:   "postgres",
 			uri:      "postgres://pg-prod.internal:5432/demo%0Asecond-line%1B[2K",
-			expected: "postgres (postgres://pg-prod.internal:5432/demo\uFFFDsecond-line\uFFFD[2K)",
+			expected: `postgres (postgres://pg-prod.internal:5432/demo\nsecond-line\x1b[2K)`,
 		},
 		{
 			name:     "unparseable uri falls back to the engine alone",
@@ -439,6 +439,57 @@ func TestRedactedTarget(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPrintable asserts that whatever cannot be seen in a terminal is shown as an
+// escape, and that no two values are shown the same way.
+func TestPrintable(t *testing.T) {
+	tests := []struct {
+		name     string
+		value    string
+		expected string
+	}{
+		{name: "plain text", value: "spicedb", expected: "spicedb"},
+		{name: "printable text outside ASCII", value: "données 日本", expected: "données 日本"},
+		{name: "a space", value: "spice db", expected: "spice db"},
+		{name: "a no-break space", value: "spice\u00a0db", expected: `spice\u00a0db`},
+		{name: "an em space", value: "spice\u2003db", expected: `spice\u2003db`},
+		{name: "a line feed", value: "spice\ndb", expected: `spice\ndb`},
+		{name: "an escape character", value: "spice\x1bdb", expected: `spice\x1bdb`},
+		{name: "a line separator", value: "spice\u2028db", expected: `spice\u2028db`},
+		{name: "a zero-width space", value: "spice\u200bdb", expected: `spice\u200bdb`},
+		{name: "a right-to-left override", value: "spice\u202edb", expected: `spice\u202edb`},
+		{name: "a language tag", value: "spice\U000e0001db", expected: `spice\U000e0001db`},
+		{name: "a byte that is not UTF-8", value: "spice\xffdb", expected: `spice\xffdb`},
+		{name: "the replacement character", value: "spice\ufffddb", expected: "spice\ufffddb"},
+		{name: "a backslash", value: `spice\db`, expected: `spice\\db`},
+		{name: "text that looks like an escape", value: `spice\u00a0db`, expected: `spice\\u00a0db`},
+	}
+
+	shown := make(map[string]string, len(tests))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := printable(tt.value)
+			require.Equal(t, tt.expected, got)
+
+			other, ok := shown[got]
+			require.False(t, ok, "%q is shown the same way as %q", tt.name, other)
+			shown[got] = tt.name
+		})
+	}
+}
+
+// TestDeletionTargetShowsInvisibleCharacters asserts that two database names which
+// differ only in a character that looks like a space are told apart in the target.
+func TestDeletionTargetShowsInvisibleCharacters(t *testing.T) {
+	target := func(database string) string {
+		target, err := deletionTarget(&dscmd.Config{Engine: "postgres", Host: "db-prod.internal", Username: "root", Database: database})
+		require.NoError(t, err)
+		return target
+	}
+
+	require.Equal(t, "postgres (db-prod.internal:5432/spice db)", target("spice db"))
+	require.Equal(t, `postgres (db-prod.internal:5432/spice\u00a0db)`, target("spice\u00a0db"))
 }
 
 // TestDeletionTargetFromGranularFlags asserts that the target shown for confirmation

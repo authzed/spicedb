@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"net/url"
@@ -265,9 +266,6 @@ var (
 	mysqlConnParams    = []string{"tls", "parseTime", "timeout", "readTimeout", "writeTimeout"}
 )
 
-// postgresTLSFileParams are the connection options that name a file for pgx to read.
-var postgresTLSFileParams = []string{"sslrootcert", "sslcert", "sslkey"}
-
 var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 
 func unsupportedConnParamError(name string) error {
@@ -278,8 +276,13 @@ func invalidConnParamError(name string) error {
 	return fmt.Errorf("invalid value for connection parameter %q", name)
 }
 
-func isPrintable(value string) bool {
-	return !strings.ContainsFunc(value, func(r rune) bool { return !unicode.IsPrint(r) })
+// isVisibleText reports whether value is free of control characters, line and paragraph
+// separators, and invisible formatting characters such as zero-width spaces and
+// bidirectional overrides. Spaces of any kind are allowed.
+func isVisibleText(value string) bool {
+	return !strings.ContainsFunc(value, func(r rune) bool {
+		return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+	})
 }
 
 // parseConnParams reads the values of datastore-conn-param into a map. Each value holds
@@ -292,11 +295,15 @@ func parseConnParams(connParams []string) (map[string]string, error) {
 		if raw == "" {
 			continue
 		}
+		// The CSV reader would treat a line break as the end of a record, and skip
+		// a record that is empty.
+		if strings.ContainsAny(raw, "\r\n") {
+			return nil, fmt.Errorf("--datastore-conn-param value %d must not contain a line break", i+1)
+		}
 
 		reader := csv.NewReader(strings.NewReader(raw))
 		reader.FieldsPerRecord = -1
 		records, err := reader.ReadAll()
-		// More than one record means the value contains a line break.
 		if err != nil || len(records) != 1 {
 			return nil, fmt.Errorf("--datastore-conn-param value %d is not a comma-separated list of key=value pairs; wrap a pair that contains a comma in double quotes", i+1)
 		}
@@ -360,8 +367,8 @@ func validateName(flag, value string) error {
 	if strings.TrimSpace(value) == "" {
 		return fmt.Errorf("--%s is required with --datastore-host", flag)
 	}
-	if !isPrintable(value) {
-		return fmt.Errorf("--%s must not contain control characters", flag)
+	if !isVisibleText(value) {
+		return fmt.Errorf("--%s must not contain control or invisible formatting characters", flag)
 	}
 	return nil
 }
@@ -422,7 +429,7 @@ func validatePostgresConnParam(name, value string) bool {
 		seconds, err := strconv.ParseInt(value, 10, 32)
 		return err == nil && seconds > 0
 	default:
-		return isPrintable(value)
+		return isVisibleText(value)
 	}
 }
 
@@ -469,15 +476,15 @@ func encodePostgresQuery(query url.Values) string {
 // to is exactly what the granular flags say. pgx fills in settings from PG* environment
 // variables and service files, so this also catches a setting that comes from there.
 //
-// The options that name TLS files are left out, since they cannot change any of the
-// settings checked here and pgx would read the files.
+// The TLS settings cannot change any of what is checked here, but parsing them makes
+// pgx read the certificate files, including ones named by PGSSL* environment variables
+// that the connection params override. They are turned off for this check instead, as
+// is the password file, which leaves any problem with them to be reported on connect.
 func checkPostgresURI(uri url.URL, query url.Values, host string, port uint16, username, password, database string) error {
-	checked := make(url.Values, len(query))
-	for name, values := range query {
-		if !slices.Contains(postgresTLSFileParams, name) {
-			checked[name] = values
-		}
-	}
+	checked := maps.Clone(query)
+	checked.Set("sslmode", "disable")
+	checked.Set("sslrootcert", "")
+	checked.Set("passfile", "")
 	uri.RawQuery = encodePostgresQuery(checked)
 
 	// The driver's error includes the connection string, so it is not passed on.
@@ -501,12 +508,10 @@ func checkPostgresURI(uri url.URL, query url.Values, host string, port uint16, u
 		}
 	}
 
-	// sslmode=prefer and sslmode=allow add a fallback to the same server, with or
-	// without TLS. Any other server would be a second target.
-	for _, fallback := range cfg.Fallbacks {
-		if fallback.Host != host || fallback.Port != port {
-			return errors.New("the Postgres driver would connect to more than one server; use --datastore-conn-uri instead")
-		}
+	// With TLS turned off there is no fallback between TLS and plaintext on the same
+	// server, so any fallback is a second server.
+	if len(cfg.Fallbacks) > 0 {
+		return errors.New("the Postgres driver would connect to more than one server; use --datastore-conn-uri instead")
 	}
 
 	for name, value := range cfg.RuntimeParams {
@@ -557,27 +562,35 @@ func buildMySQLDSN(host string, port uint16, username, password, database string
 	}
 	dsn := cfg.FormatDSN()
 
-	// Some values, such as a username containing a colon, cannot be written in a DSN.
-	// Reading the DSN back catches those before they connect as something else.
+	if err := checkMySQLDSN(dsn, cfg.Addr, username, password, database); err != nil {
+		return "", err
+	}
+	return dsn, nil
+}
+
+// checkMySQLDSN parses the DSN as the driver will and requires that what it would
+// connect to is exactly what the granular flags say. Some values, such as a username
+// containing a colon, cannot be written in a DSN, and would connect as something else.
+func checkMySQLDSN(dsn, addr, username, password, database string) error {
 	readBack, err := parseMySQLDSN(dsn)
 	if err != nil {
-		return "", errors.New("the granular connection parameters cannot be represented in a MySQL DSN; use --datastore-conn-uri instead")
+		return errors.New("the granular connection parameters cannot be represented in a MySQL DSN; use --datastore-conn-uri instead")
 	}
 	for _, field := range []struct {
 		flag    string
 		matches bool
 	}{
-		{"datastore-host or --datastore-port", readBack.Net == cfg.Net && readBack.Addr == cfg.Addr},
+		{"datastore-host or --datastore-port", readBack.Net == "tcp" && readBack.Addr == addr},
 		{"datastore-username", readBack.User == username},
 		{"datastore-password", readBack.Passwd == password},
 		{"datastore-database", readBack.DBName == database},
 		{"datastore-conn-param", len(readBack.Params) == 0},
 	} {
 		if !field.matches {
-			return "", fmt.Errorf("the value of --%s cannot be represented in a MySQL DSN; use --datastore-conn-uri instead", field.flag)
+			return fmt.Errorf("the value of --%s cannot be represented in a MySQL DSN; use --datastore-conn-uri instead", field.flag)
 		}
 	}
-	return dsn, nil
+	return nil
 }
 
 // mysqlTimeout reads a duration as the MySQL driver's DSN parser does, and also

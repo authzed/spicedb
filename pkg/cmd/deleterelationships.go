@@ -8,9 +8,11 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/spf13/cobra"
@@ -325,7 +327,7 @@ func parseResumeCursor(raw string) (options.Cursor, error) {
 // redacted URI. A MySQL DSN is read with the driver's parser, and only its
 // network, address, and database name are shown.
 //
-// Characters that are not printable are replaced, so that a decoded value such
+// Characters that are not printable are escaped, so that a decoded value such
 // as a database name cannot add lines to the prompt.
 func redactedTarget(engine, uri string) string {
 	return printable(connectionTarget(engine, uri))
@@ -346,13 +348,25 @@ func deletionTarget(cfg *dscmd.Config) (string, error) {
 	return redactedTarget(cfg.Engine, uri), nil
 }
 
+// printable returns value with everything that cannot be seen in a terminal written as
+// a Go escape sequence: control and formatting characters, spaces other than the ASCII
+// one, and bytes that are not UTF-8. Backslashes are doubled, so that no two values are
+// shown the same way.
 func printable(value string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsPrint(r) {
-			return r
+	var escaped strings.Builder
+	for i, r := range value {
+		switch {
+		case r == '\\':
+			escaped.WriteString(`\\`)
+		case r == utf8.RuneError && !strings.HasPrefix(value[i:], string(utf8.RuneError)):
+			fmt.Fprintf(&escaped, `\x%02x`, value[i])
+		case unicode.IsPrint(r):
+			escaped.WriteRune(r)
+		default:
+			escaped.WriteString(strings.Trim(strconv.QuoteRune(r), "'"))
 		}
-		return unicode.ReplacementChar
-	}, value)
+	}
+	return escaped.String()
 }
 
 func connectionTarget(engine, uri string) (target string) {

@@ -2,8 +2,16 @@ package datastore
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
+	"math/big"
+	"net/url"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -442,6 +450,9 @@ func TestBuildConnectionURIValidatesFields(t *testing.T) {
 	const (
 		invalidHost = "--datastore-host must be a single hostname or IP address, without a port"
 		invalidPort = "--datastore-port must be a number from 1 to 65535"
+
+		invalidUsername = "--datastore-username must not contain control or invisible formatting characters"
+		invalidDatabase = "--datastore-database must not contain control or invisible formatting characters"
 	)
 
 	type fields struct {
@@ -492,15 +503,25 @@ func TestBuildConnectionURIValidatesFields(t *testing.T) {
 		{name: "a blank username", fields: valid(func(f *fields) { f.username = "  " }), expectedErr: "--datastore-username is required with --datastore-host"},
 		{name: "a password without a username", fields: valid(func(f *fields) { f.username, f.password = "", "testpass" }), expectedErr: "--datastore-username is required with --datastore-host"},
 		{name: "a password without a username for mysql", fields: valid(func(f *fields) { f.engine, f.username, f.password = MySQLEngine, "", "testpass" }), expectedErr: "--datastore-username is required with --datastore-host"},
-		{name: "a username with a control character", fields: valid(func(f *fields) { f.username = "test\nuser" }), expectedErr: "--datastore-username must not contain control characters"},
+		{name: "a username with a control character", fields: valid(func(f *fields) { f.username = "test\nuser" }), expectedErr: invalidUsername},
 
 		{name: "no database", fields: valid(func(f *fields) { f.database = "" }), expectedErr: "--datastore-database is required with --datastore-host"},
 		{name: "no database for mysql", fields: valid(func(f *fields) { f.engine, f.database = MySQLEngine, "" }), expectedErr: "--datastore-database is required with --datastore-host"},
-		{name: "a database with a control character", fields: valid(func(f *fields) { f.database = "test\x00db" }), expectedErr: "--datastore-database must not contain control characters"},
+		{name: "a database with a control character", fields: valid(func(f *fields) { f.database = "test\x00db" }), expectedErr: invalidDatabase},
 		{name: "a database with a leading slash", fields: valid(func(f *fields) { f.database = "/archive" }), expectedErr: "--datastore-database must not contain a slash"},
 		{name: "a database that is only a slash", fields: valid(func(f *fields) { f.database = "/" }), expectedErr: "--datastore-database must not contain a slash"},
 		{name: "a cockroachdb database with a slash", fields: valid(func(f *fields) { f.engine, f.database = CockroachEngine, "a/b" }), expectedErr: "--datastore-database must not contain a slash"},
 		{name: "a mysql database with a slash is escaped", fields: valid(func(f *fields) { f.engine, f.database = MySQLEngine, "a/b" }), expected: "testuser@tcp(localhost:3306)/a%2Fb?parseTime=true"},
+
+		{name: "a username with a no-break space", fields: valid(func(f *fields) { f.username = "test\u00a0user" }), expected: "postgres://test%C2%A0user@localhost:5432/testdb"},
+		{name: "a database with a no-break space", fields: valid(func(f *fields) { f.database = "test\u00a0db" }), expected: "postgres://testuser@localhost:5432/test%C2%A0db"},
+		{name: "a mysql username with a no-break space", fields: valid(func(f *fields) { f.engine, f.username = MySQLEngine, "test\u00a0user" }), expected: "test\u00a0user@tcp(localhost:3306)/testdb?parseTime=true"},
+		{name: "a username with a C1 control character", fields: valid(func(f *fields) { f.username = "test\u0085user" }), expectedErr: invalidUsername},
+		{name: "a username with a line separator", fields: valid(func(f *fields) { f.username = "test\u2028user" }), expectedErr: invalidUsername},
+		{name: "a database with a paragraph separator", fields: valid(func(f *fields) { f.database = "test\u2029db" }), expectedErr: invalidDatabase},
+		{name: "a username with a zero-width space", fields: valid(func(f *fields) { f.username = "test\u200buser" }), expectedErr: invalidUsername},
+		{name: "a database with a right-to-left override", fields: valid(func(f *fields) { f.database = "test\u202edb" }), expectedErr: invalidDatabase},
+		{name: "a mysql database with a zero-width joiner", fields: valid(func(f *fields) { f.engine, f.database = MySQLEngine, "test\u200ddb" }), expectedErr: invalidDatabase},
 	}
 
 	for _, tt := range tests {
@@ -520,7 +541,10 @@ func TestBuildConnectionURIValidatesFields(t *testing.T) {
 // TestBuildConnectionURIConnParams covers the syntax of the connection params and the
 // validation of their values.
 func TestBuildConnectionURIConnParams(t *testing.T) {
-	const notAList = "must be a comma-separated list of key=value pairs; wrap a pair that contains a comma in double quotes"
+	const (
+		notAList  = "must be a comma-separated list of key=value pairs; wrap a pair that contains a comma in double quotes"
+		lineBreak = "--datastore-conn-param value 1 must not contain a line break"
+	)
 
 	tests := []struct {
 		name        string
@@ -540,7 +564,11 @@ func TestBuildConnectionURIConnParams(t *testing.T) {
 		{name: "a trailing comma", engine: PostgresEngine, connParams: []string{"sslmode=require,"}, expectedErr: "--datastore-conn-param value 1 " + notAList},
 		{name: "an unterminated quote", engine: PostgresEngine, connParams: []string{`"application_name=client,sslmode=verify-full`}, expectedErr: "--datastore-conn-param value 1 is not a comma-separated list of key=value pairs"},
 		{name: "a quote inside an unquoted pair", engine: PostgresEngine, connParams: []string{`application_name="client"`}, expectedErr: "--datastore-conn-param value 1 is not a comma-separated list of key=value pairs"},
-		{name: "a line break between pairs", engine: PostgresEngine, connParams: []string{"sslmode=require\napplication_name=client"}, expectedErr: "--datastore-conn-param value 1 is not a comma-separated list of key=value pairs"},
+		{name: "a line break between pairs", engine: PostgresEngine, connParams: []string{"sslmode=require\napplication_name=client"}, expectedErr: lineBreak},
+		{name: "a pair surrounded by line breaks", engine: PostgresEngine, connParams: []string{"\nsslmode=require\n\n"}, expectedErr: lineBreak},
+		{name: "a pair followed by a carriage return", engine: PostgresEngine, connParams: []string{"sslmode=require\r"}, expectedErr: lineBreak},
+		{name: "a line break inside a quoted pair", engine: PostgresEngine, connParams: []string{"\"application_name=spice\ndb\""}, expectedErr: lineBreak},
+		{name: "only a line break", engine: MySQLEngine, connParams: []string{"\n"}, expectedErr: lineBreak},
 		{name: "whitespace before a key", engine: PostgresEngine, connParams: []string{"application_name=spicedb, sslmode=require"}, expectedErr: `connection parameter " sslmode" is not supported with --datastore-conn-param`},
 		{name: "whitespace after a key", engine: PostgresEngine, connParams: []string{"sslmode =require"}, expectedErr: `connection parameter "sslmode " is not supported with --datastore-conn-param`},
 		{name: "a pair repeated within one value", engine: PostgresEngine, connParams: []string{"sslmode=require,sslmode=disable"}, expectedErr: `connection parameter "sslmode" is specified more than once`},
@@ -625,6 +653,187 @@ func TestBuildConnectionURIIgnoresOrRejectsThePostgresEnvironment(t *testing.T) 
 
 			_, _, err := build()
 			require.EqualError(t, err, fmt.Sprintf("the Postgres driver would set %q from a PG* environment variable or a service file; unset it or use --datastore-conn-uri instead", setting))
+		})
+	}
+}
+
+// TestPostgresReadBackDoesNotDependOnTLSSettings asserts that the check of the built URI
+// against the driver gives the same answer for every combination of the TLS connection
+// params and the PGSSL* environment variables, without reading any of the files they
+// name. The TLS settings cannot change the server, user or database, so the URI must be
+// accepted every time, and what pgx makes of it must be the server the flags name.
+func TestPostgresReadBackDoesNotDependOnTLSSettings(t *testing.T) {
+	// Keep the developer's own PG* settings and ~/.postgresql out of the test.
+	t.Setenv("HOME", t.TempDir())
+	for _, variable := range []string{"PGHOST", "PGPORT", "PGUSER", "PGDATABASE", "PGPASSWORD", "PGPASSFILE", "PGSERVICE", "PGSERVICEFILE", "PGOPTIONS", "PGAPPNAME", "PGTZ", "PGSSLSNI", "PGSSLNEGOTIATION", "PGSSLPASSWORD", "PGTARGETSESSIONATTRS", "PGCONNECT_TIMEOUT"} {
+		t.Setenv(variable, "")
+	}
+
+	certFile, keyFile := writeTestCertificate(t)
+	missing := filepath.Join(t.TempDir(), "missing.pem")
+
+	for _, files := range []struct {
+		name            string
+		ca, cert, key   string
+		filesAreMissing bool
+	}{
+		{name: "files that exist", ca: certFile, cert: certFile, key: keyFile},
+		{name: "files that do not exist", ca: missing, cert: missing, key: missing, filesAreMissing: true},
+	} {
+		t.Run(files.name, func(t *testing.T) {
+			for _, sslmode := range []string{"", "disable", "allow", "prefer", "require", "verify-ca", "verify-full"} {
+				for _, sslrootcert := range []string{"", "system", files.ca} {
+					for _, clientCert := range []bool{false, true} {
+						for _, envSSLMode := range []string{"", "disable", "verify-full"} {
+							for _, envSSLRootCert := range []string{"", "system", files.ca} {
+								for _, envSSLCert := range []string{"", files.cert} {
+									for _, envSSLKey := range []string{"", files.key} {
+										var connParams []string
+										if sslmode != "" {
+											connParams = append(connParams, "sslmode="+sslmode)
+										}
+										if sslrootcert != "" {
+											connParams = append(connParams, "sslrootcert="+sslrootcert)
+										}
+										if clientCert {
+											connParams = append(connParams, "sslcert="+files.cert, "sslkey="+files.key)
+										}
+										t.Setenv("PGSSLMODE", envSSLMode)
+										t.Setenv("PGSSLROOTCERT", envSSLRootCert)
+										t.Setenv("PGSSLCERT", envSSLCert)
+										t.Setenv("PGSSLKEY", envSSLKey)
+										description := fmt.Sprintf("conn params %q with PGSSLMODE=%q PGSSLROOTCERT=%q PGSSLCERT=%q PGSSLKEY=%q", connParams, envSSLMode, envSSLRootCert, envSSLCert, envSSLKey)
+
+										uri, _, err := buildConnectionURI(PostgresEngine, "db.example.com", "6432", "testuser", "testpass", "testdb", connParams)
+										require.NoError(t, err, description)
+
+										cfg, err := pgx.ParseConfig(uri)
+										if err != nil {
+											// Only the TLS settings can be wrong, and only where a
+											// file is missing or half of a client certificate is set.
+											require.ErrorContains(t, err, "failed to configure TLS", description)
+											require.True(t, files.filesAreMissing || (!clientCert && (envSSLCert == "") != (envSSLKey == "")), description)
+											continue
+										}
+										require.Equal(t, "db.example.com", cfg.Host, description)
+										require.Equal(t, uint16(6432), cfg.Port, description)
+										require.Equal(t, "testuser", cfg.User, description)
+										require.Equal(t, "testpass", cfg.Password, description)
+										require.Equal(t, "testdb", cfg.Database, description)
+										for _, fallback := range cfg.Fallbacks {
+											require.Equal(t, "db.example.com", fallback.Host, description)
+											require.Equal(t, uint16(6432), fallback.Port, description)
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+// writeTestCertificate writes a self-signed certificate and its key as PEM files.
+func writeTestCertificate(t *testing.T) (certFile, keyFile string) {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+	}
+	certDER, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	certFile = filepath.Join(dir, "cert.pem")
+	keyFile = filepath.Join(dir, "key.pem")
+	require.NoError(t, os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER}), 0o600))
+	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o600))
+	return certFile, keyFile
+}
+
+// TestCheckPostgresURI asserts that a URI which pgx reads differently from the granular
+// flags is rejected by the check itself, whatever the validation of the flags lets by.
+func TestCheckPostgresURI(t *testing.T) {
+	const (
+		host     = "db.example.com"
+		port     = uint16(5432)
+		username = "testuser"
+		password = "testpass"
+		database = "testdb"
+	)
+
+	tests := []struct {
+		name        string
+		change      func(uri *url.URL, query url.Values)
+		expectedErr string
+	}{
+		{name: "the URI the flags describe", change: func(*url.URL, url.Values) {}},
+		{name: "another host", change: func(uri *url.URL, _ url.Values) { uri.Host = "prod.example.com:5432" }, expectedErr: "the value of --datastore-host is not what the Postgres driver would use"},
+		{name: "another port", change: func(uri *url.URL, _ url.Values) { uri.Host = "db.example.com:6432" }, expectedErr: "the value of --datastore-port is not what the Postgres driver would use"},
+		{name: "another username", change: func(uri *url.URL, _ url.Values) { uri.User = url.UserPassword("admin", password) }, expectedErr: "the value of --datastore-username is not what the Postgres driver would use"},
+		{name: "another password", change: func(uri *url.URL, _ url.Values) { uri.User = url.UserPassword(username, "other") }, expectedErr: "the value of --datastore-password is not what the Postgres driver would use"},
+		{name: "another database", change: func(uri *url.URL, _ url.Values) { uri.Path = "archive" }, expectedErr: "the value of --datastore-database is not what the Postgres driver would use"},
+		{name: "a host in the query", change: func(_ *url.URL, query url.Values) { query.Set("host", "prod.example.com") }, expectedErr: "the value of --datastore-host is not what the Postgres driver would use"},
+		{name: "a second server", change: func(uri *url.URL, _ url.Values) { uri.Host = "db.example.com:5432,prod.example.com:5432" }, expectedErr: "the Postgres driver would connect to more than one server"},
+		{name: "a session setting", change: func(_ *url.URL, query url.Values) { query.Set("search_path", "archive") }, expectedErr: `the Postgres driver would set "search_path"`},
+		{name: "a URI pgx cannot parse", change: func(uri *url.URL, _ url.Values) { uri.Host = "db.example.com:port" }, expectedErr: "the Postgres driver rejected the connection"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			uri := url.URL{Scheme: "postgres", User: url.UserPassword(username, password), Host: "db.example.com:5432", Path: database}
+			query := url.Values{"application_name": {"spicedb"}}
+			tt.change(&uri, query)
+
+			err := checkPostgresURI(uri, query, host, port, username, password, database)
+			if tt.expectedErr != "" {
+				require.ErrorContains(t, err, tt.expectedErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+// TestCheckMySQLDSN asserts that a DSN which the driver reads differently from the
+// granular flags is rejected by the check itself, whatever the validation of the flags
+// lets by.
+func TestCheckMySQLDSN(t *testing.T) {
+	const expectedAddr = "db.example.com:3306"
+
+	tests := []struct {
+		name        string
+		dsn         string
+		expectedErr string
+	}{
+		{name: "the DSN the flags describe", dsn: "testuser:testpass@tcp(db.example.com:3306)/testdb?parseTime=true"},
+		{name: "another address", dsn: "testuser:testpass@tcp(prod.example.com:3306)/testdb", expectedErr: "the value of --datastore-host or --datastore-port cannot be represented in a MySQL DSN"},
+		{name: "a unix socket", dsn: "testuser:testpass@unix(db.example.com:3306)/testdb", expectedErr: "the value of --datastore-host or --datastore-port cannot be represented in a MySQL DSN"},
+		{name: "another username", dsn: "admin:testpass@tcp(db.example.com:3306)/testdb", expectedErr: "the value of --datastore-username cannot be represented in a MySQL DSN"},
+		{name: "another password", dsn: "testuser:other@tcp(db.example.com:3306)/testdb", expectedErr: "the value of --datastore-password cannot be represented in a MySQL DSN"},
+		{name: "another database", dsn: "testuser:testpass@tcp(db.example.com:3306)/archive", expectedErr: "the value of --datastore-database cannot be represented in a MySQL DSN"},
+		{name: "a parameter the driver passes to the server", dsn: "testuser:testpass@tcp(db.example.com:3306)/testdb?sql_mode=ANSI", expectedErr: "the value of --datastore-conn-param cannot be represented in a MySQL DSN"},
+		{name: "a DSN the driver panics on", dsn: "testuser:testpass@tcp(db.example.com:3306)/testdb?strict=false", expectedErr: "the granular connection parameters cannot be represented in a MySQL DSN"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := checkMySQLDSN(tt.dsn, expectedAddr, "testuser", "testpass", "testdb")
+			if tt.expectedErr != "" {
+				require.ErrorContains(t, err, tt.expectedErr)
+				return
+			}
+			require.NoError(t, err)
 		})
 	}
 }
