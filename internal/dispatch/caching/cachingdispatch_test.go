@@ -383,3 +383,85 @@ func (ddm delegateDispatchMock) ReadyState() dispatch.ReadyState {
 }
 
 var _ dispatch.Dispatcher = &delegateDispatchMock{}
+
+// nilMetadataStreamingDelegate publishes streamed responses without metadata, as a remote
+// peer can.
+type nilMetadataStreamingDelegate struct {
+	delegateDispatchMock
+	calls atomic.Uint64
+}
+
+func (d *nilMetadataStreamingDelegate) DispatchLookupResources2(_ *v1.DispatchLookupResources2Request, stream dispatch.LookupResources2Stream) error {
+	d.calls.Add(1)
+	return stream.Publish(&v1.DispatchLookupResources2Response{
+		Resource: &v1.PossibleResource{ResourceId: "doc1"},
+	})
+}
+
+func (d *nilMetadataStreamingDelegate) DispatchLookupSubjects(req *v1.DispatchLookupSubjectsRequest, stream dispatch.LookupSubjectsStream) error {
+	d.calls.Add(1)
+	return stream.Publish(&v1.DispatchLookupSubjectsResponse{
+		FoundSubjectsByResourceId: map[string]*v1.FoundSubjects{
+			req.ResourceIds[0]: {FoundSubjects: []*v1.FoundSubject{{SubjectId: "alice"}}},
+		},
+	})
+}
+
+func TestStreamingResponsesWithoutMetadata(t *testing.T) {
+	resolverMeta := func() *v1.ResolverMeta {
+		return &v1.ResolverMeta{
+			AtRevision:     decimal.Zero.String(),
+			DepthRemaining: 50,
+			SchemaHash:     []byte(datalayer.NoSchemaHashForTesting),
+		}
+	}
+
+	t.Run("lookup resources", func(t *testing.T) {
+		delegate := &nilMetadataStreamingDelegate{}
+		dispatcher, err := NewCachingDispatcher(DispatchTestCache(t), dispatch.MetricsOptions{}, nil)
+		require.NoError(t, err)
+		dispatcher.SetDelegate(delegate)
+		t.Cleanup(func() { _ = dispatcher.Close() })
+
+		req := &v1.DispatchLookupResources2Request{
+			ResourceRelation: RR("document", "viewer"),
+			SubjectRelation:  RR("user", "..."),
+			SubjectIds:       []string{"alice"},
+			TerminalSubject:  tuple.MustParseSubjectONR("user:alice").ToCoreONR(),
+			Metadata:         resolverMeta(),
+		}
+
+		// The first dispatch misses the cache and runs the delegate; the second is served
+		// from the cache. Neither may panic on the missing metadata.
+		for range 2 {
+			stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupResources2Response](t.Context())
+			require.NoError(t, dispatcher.DispatchLookupResources2(req, stream))
+			require.Len(t, stream.Results(), 1)
+			require.Equal(t, "doc1", stream.Results()[0].Resource.ResourceId)
+		}
+		require.Equal(t, uint64(1), delegate.calls.Load())
+	})
+
+	t.Run("lookup subjects", func(t *testing.T) {
+		delegate := &nilMetadataStreamingDelegate{}
+		dispatcher, err := NewCachingDispatcher(DispatchTestCache(t), dispatch.MetricsOptions{}, nil)
+		require.NoError(t, err)
+		dispatcher.SetDelegate(delegate)
+		t.Cleanup(func() { _ = dispatcher.Close() })
+
+		req := &v1.DispatchLookupSubjectsRequest{
+			ResourceRelation: RR("document", "viewer"),
+			ResourceIds:      []string{"doc1"},
+			SubjectRelation:  RR("user", "..."),
+			Metadata:         resolverMeta(),
+		}
+
+		for range 2 {
+			stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupSubjectsResponse](t.Context())
+			require.NoError(t, dispatcher.DispatchLookupSubjects(req, stream))
+			require.Len(t, stream.Results(), 1)
+			require.Contains(t, stream.Results()[0].FoundSubjectsByResourceId, "doc1")
+		}
+		require.Equal(t, uint64(1), delegate.calls.Load())
+	})
+}
