@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/authzed/spicedb/pkg/namespace"
 	core "github.com/authzed/spicedb/pkg/proto/core/v1"
@@ -87,13 +88,7 @@ func validateCompiledPartials(ctx context.Context, compiled *compiler.CompiledSc
 		}
 		pending := byOrigin[origin]
 		slices.SortFunc(pending, func(a, b pendingRelation) int {
-			if a.rel.GetName() == b.rel.GetName() {
-				return 0
-			}
-			if a.rel.GetName() < b.rel.GetName() {
-				return -1
-			}
-			return 1
+			return strings.Compare(a.rel.GetName(), b.rel.GetName())
 		})
 		for _, p := range pending {
 			typeInfo := p.rel.GetTypeInformation()
