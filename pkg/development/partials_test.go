@@ -3,6 +3,7 @@ package development
 import (
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
 
@@ -166,6 +167,64 @@ func TestValidateCompiledPartials(t *testing.T) {
 			errorSubstring: "could not lookup definition `bad`",
 		},
 		{
+			name: "unused partial with valid wildcard, subject relation and caveat references is accepted",
+			schema: `
+				use partial
+
+				definition user {}
+
+				caveat somecaveat(somecondition int) {
+					somecondition == 42
+				}
+
+				definition group {
+					relation member: user
+				}
+
+				partial view_partial {
+					relation viewer: user | user:* | group#member | user with somecaveat
+				}
+			`,
+			expectErrors: false,
+		},
+		{
+			name: "unused partial may reference a relation that a definition gets from another partial",
+			schema: `
+				use partial
+
+				definition user {}
+
+				partial members {
+					relation member: user
+				}
+
+				definition group {
+					...members
+				}
+
+				partial view_partial {
+					relation viewer: group#member
+				}
+			`,
+			expectErrors: false,
+		},
+		{
+			name: "every broken reference in an unused partial is reported",
+			schema: `
+				use partial
+
+				definition user {}
+
+				partial secret {
+					relation viewer: notfound | user#nonexistent
+					relation editor: user with missingcaveat
+				}
+			`,
+			expectErrors:   true,
+			errorSubstring: "could not lookup caveat `missingcaveat`",
+			expectCount:    3,
+		},
+		{
 			name: "broken partial consumed by a definition is not double-reported here",
 			schema: `
 				use partial
@@ -252,6 +311,34 @@ func TestPartialErrorReportedAgainstPartialPath(t *testing.T) {
 		"error line should point at the `notfound` reference inside the partial body")
 	require.NotZero(t, gotErr.GetColumn(),
 		"error column should point at the `notfound` reference inside the partial body")
+}
+
+// TestPartialErrorInImportedFileReportedAgainstThatFile asserts that an error
+// in a partial declared in an imported file, and used nowhere, is reported
+// with the path and position of the imported file rather than those of the
+// root schema.
+func TestPartialErrorInImportedFileReportedAgainstThatFile(t *testing.T) {
+	sourceFS := fstest.MapFS{
+		"partials.zed": &fstest.MapFile{Data: []byte("use partial\n\npartial secret {\n\trelation viewer: notfound\n}\n")},
+	}
+
+	_, devErrs, err := NewDevContext(
+		t.Context(),
+		&devinterface.RequestContext{Schema: "use import\n\nimport \"partials.zed\"\n\ndefinition user {}\n"},
+		WithSourceFS(sourceFS),
+		WithRootFileName("root.zed"),
+	)
+	require.NoError(t, err)
+	require.NotNil(t, devErrs)
+
+	inputErrors := devErrs.GetInputErrors()
+	require.Len(t, inputErrors, 1, "expected exactly one input error, got: %v", inputErrors)
+
+	gotErr := inputErrors[0]
+	require.Contains(t, gotErr.GetMessage(), "could not lookup definition `notfound`")
+	require.Equal(t, []string{"partials.zed"}, gotErr.GetPath())
+	require.Equal(t, uint32(4), gotErr.GetLine())
+	require.Equal(t, uint32(19), gotErr.GetColumn())
 }
 
 // TestUnusedPartialWithBadPermissionBodyIsNotFlagged documents the intentional
