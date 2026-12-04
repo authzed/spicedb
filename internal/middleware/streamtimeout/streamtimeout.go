@@ -89,8 +89,8 @@ type activityWrapper struct {
 	// mu makes stopping final: SendMsg and RecvMsg may run concurrently, and
 	// activity on one must not restart a timer that the other has stopped.
 	mu      sync.Mutex
-	timer   *time.Timer
-	stopped bool
+	timer   *time.Timer // GUARDED_BY(mu)
+	stopped bool        // GUARDED_BY(mu)
 }
 
 // active restarts the timer, unless it has been stopped.
