@@ -382,6 +382,19 @@ func TestRedactedTarget(t *testing.T) {
 			excludes: []string{"hunter2", "root:", "sslmode"},
 		},
 		{
+			name:   "mysql dsn shows the address and database only",
+			engine: "mysql",
+			// A DSN is not a URL: read as one, this password becomes the host.
+			uri:      "root:" + "//secret-token/suffix@tcp(mysql-prod.internal:3306)/spicedb?parseTime=true&tls=true",
+			expected: "mysql (tcp(mysql-prod.internal:3306)/spicedb)",
+		},
+		{
+			name:     "unparseable mysql dsn falls back to the engine alone",
+			engine:   "mysql",
+			uri:      "root:" + "secret-token@tcp(mysql-prod.internal:3306",
+			expected: "mysql",
+		},
+		{
 			name:     "unparseable uri falls back to the engine alone",
 			engine:   "postgres",
 			uri:      "://not a valid uri",
@@ -404,6 +417,40 @@ func TestRedactedTarget(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestDeleteTargetFromGranularFlags asserts that the target shown for confirmation is
+// the one the granular flags connect to, for each engine that supports them.
+func TestDeleteTargetFromGranularFlags(t *testing.T) {
+	for engine, expected := range map[string]string{
+		"postgres":    "postgres (postgres://db-prod.internal:5432/spicedb)",
+		"cockroachdb": "cockroachdb (postgres://db-prod.internal:26257/spicedb)",
+		"mysql":       "mysql (tcp(db-prod.internal:3306)/spicedb)",
+	} {
+		t.Run(engine, func(t *testing.T) {
+			cfg := &dscmd.Config{
+				Engine:   engine,
+				Host:     "db-prod.internal",
+				Username: "root",
+				Password: "//secret-token/suffix",
+				Database: "spicedb",
+			}
+			uri, err := dscmd.ConnectionURI(cfg)
+			require.NoError(t, err)
+			require.Equal(t, expected, redactedTarget(engine, uri))
+		})
+	}
+}
+
+// TestDeleteTargetCannotBeOverriddenByConnParam asserts that a connection param cannot
+// point the delete at a host other than the one shown for confirmation.
+func TestDeleteTargetCannotBeOverriddenByConnParam(t *testing.T) {
+	_, err := dscmd.ConnectionURI(&dscmd.Config{
+		Engine:     "postgres",
+		Host:       "staging.internal",
+		ConnParams: []string{"host=prod.internal"},
+	})
+	require.ErrorContains(t, err, `connection parameter "host" cannot be set with --datastore-conn-param`)
 }
 
 // TestLogBulkDeleteBatchIncludesCursor guards the wiring hazard flagged from

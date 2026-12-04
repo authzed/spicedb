@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"golang.org/x/term"
@@ -320,10 +321,20 @@ func parseResumeCursor(raw string) (options.Cursor, error) {
 // are always dropped. If the URI cannot be parsed, or carries no host (e.g.
 // the in-memory engine, or a malformed value best left to the datastore's
 // own error), only the engine name is shown -- never a raw or partially
-// redacted URI.
+// redacted URI. A MySQL DSN is read with the driver's parser, and only its
+// network, address, and database name are shown.
 func redactedTarget(engine, uri string) string {
 	if uri == "" {
 		return engine
+	}
+
+	// A MySQL DSN is not a URL, and read as one its password can land in the host.
+	if engine == dscmd.MySQLEngine {
+		parsed, err := mysqldriver.ParseDSN(uri)
+		if err != nil {
+			return engine
+		}
+		return fmt.Sprintf("%s (%s(%s)/%s)", engine, parsed.Net, parsed.Addr, parsed.DBName)
 	}
 
 	parsed, err := url.Parse(uri)
