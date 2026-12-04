@@ -2,15 +2,18 @@ package streamtimeout
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/testing/testpb"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type testServer struct {
@@ -143,67 +146,91 @@ func (s *exemptTestSuite) TestExemptedMethodIsNotCanceled() {
 	s.Require().ErrorContains(err, "EOF")
 }
 
-type recvActivityTestServer struct {
-	testpb.UnimplementedTestServiceServer
+// fakeServerStream is a grpc.ServerStream whose receives are scripted, so the
+// interceptor can be driven without a network and therefore under synctest's
+// fake clock.
+type fakeServerStream struct {
+	grpc.ServerStream
+
+	ctx  context.Context
+	recv func() error
 }
 
-// PingClientStream mirrors the shape of ImportBulkRelationships: it consumes
-// batches from the client and does not send anything until SendAndClose.
-func (t recvActivityTestServer) PingClientStream(server testpb.TestService_PingClientStreamServer) error {
-	var received int32
-	for {
-		_, err := server.Recv()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		received++
-	}
+func (f *fakeServerStream) Context() context.Context { return f.ctx }
+func (f *fakeServerStream) RecvMsg(any) error        { return f.recv() }
+func (f *fakeServerStream) SendMsg(any) error        { return nil }
 
-	// The client has half-closed, so nothing further will arrive to reset the timer.
-	// Committing the received work must not be bounded by the timeout either, so stay
-	// quiet well past it before responding.
-	time.Sleep(300 * time.Millisecond)
-	if err := server.Context().Err(); err != nil {
-		return fmt.Errorf("context canceled after client half-close: %w", err)
-	}
+// runInterceptor invokes the interceptor around handler for a non-exempt method.
+func runInterceptor(t *testing.T, timeout time.Duration, recv func() error, handler func(stream grpc.ServerStream)) {
+	t.Helper()
 
-	return server.SendAndClose(&testpb.PingClientStreamResponse{Counter: received})
-}
-
-type recvActivityTestSuite struct {
-	*testpb.InterceptorTestSuite
-}
-
-func TestStreamTimeoutResetByReceives(t *testing.T) {
-	s := &recvActivityTestSuite{
-		InterceptorTestSuite: &testpb.InterceptorTestSuite{
-			TestService: &recvActivityTestServer{},
-			ServerOpts: []grpc.ServerOption{
-				grpc.StreamInterceptor(MustStreamServerInterceptor(100 * time.Millisecond)),
-			},
+	interceptor := MustStreamServerInterceptor(timeout)
+	err := interceptor(
+		nil,
+		&fakeServerStream{ctx: t.Context(), recv: recv},
+		&grpc.StreamServerInfo{FullMethod: testpb.TestService_PingClientStream_FullMethodName},
+		func(_ any, stream grpc.ServerStream) error {
+			handler(stream)
+			return nil
 		},
-	}
-	suite.Run(t, s)
+	)
+	require.NoError(t, err)
 }
 
-func (s *recvActivityTestSuite) TestReceivesResetTheTimeout() {
-	stream, err := s.Client.PingClientStream(s.SimpleCtx())
-	s.Require().NoError(err)
+// TestReceivesResetTheTimeout mirrors the shape of ImportBulkRelationships: the
+// handler consumes batches from the client and sends nothing until the end.
+func TestReceivesResetTheTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = 100 * time.Millisecond
 
-	// Send batches spaced well under the 100ms timeout but totaling well over it.
-	// Each receive has to reset the timer, otherwise the call is canceled partway
-	// through even though the client never stopped sending.
-	for range 10 {
-		s.Require().NoError(stream.Send(&testpb.PingClientStreamRequest{Value: "batch"}))
-		time.Sleep(20 * time.Millisecond)
-	}
+		runInterceptor(t, timeout, func() error { return nil }, func(stream grpc.ServerStream) {
+			// Receive batches spaced under the timeout but totaling well over it.
+			// Each receive has to reset the timer, otherwise the call is canceled
+			// partway through even though the client never stopped sending.
+			for range 10 {
+				time.Sleep(timeout - time.Millisecond)
+				synctest.Wait()
+				require.NoError(t, stream.Context().Err(), "canceled while the client is sending")
+				require.NoError(t, stream.RecvMsg(nil))
+			}
+		})
+	})
+}
 
-	resp, err := stream.CloseAndRecv()
-	s.Require().NoError(err, "client-streaming call must not be canceled while the client is sending")
-	s.Require().Equal(int32(10), resp.Counter)
+func TestIdleReceiverTimesOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = 100 * time.Millisecond
+
+		runInterceptor(t, timeout, func() error { return nil }, func(stream grpc.ServerStream) {
+			require.NoError(t, stream.RecvMsg(nil))
+
+			// The client goes quiet: the timeout counts from the last receive.
+			time.Sleep(timeout - time.Millisecond)
+			synctest.Wait()
+			require.NoError(t, stream.Context().Err())
+
+			time.Sleep(time.Millisecond)
+			synctest.Wait()
+			require.ErrorIs(t, stream.Context().Err(), context.Canceled)
+			require.Equal(t, codes.DeadlineExceeded, status.Code(context.Cause(stream.Context())))
+		})
+	})
+}
+
+func TestTimeoutStopsAfterClientHalfClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = 100 * time.Millisecond
+
+		runInterceptor(t, timeout, func() error { return io.EOF }, func(stream grpc.ServerStream) {
+			require.ErrorIs(t, stream.RecvMsg(nil), io.EOF)
+
+			// Nothing further will arrive to reset the timer, and committing the
+			// received work must not be bounded by the timeout either.
+			time.Sleep(10 * timeout)
+			synctest.Wait()
+			require.NoError(t, stream.Context().Err(), "canceled after client half-close")
+		})
+	})
 }
 
 type mixedTestServer struct {
