@@ -116,7 +116,7 @@ spicedb datastore delete-relationships [flags]
       --datastore-bootstrap-overwrite[=true|false]                            overwrite any existing data with bootstrap data (this can be quite slow)
       --datastore-bootstrap-timeout duration                                  maximum duration before timeout for the bootstrap data to be written (default 10s)
       --datastore-conn-max-lifetime-jitter duration                           waits rand(0, jitter) after a connection is open for max lifetime to actually close the connection (default: 20% of max lifetime, 30m for CockroachDB)
-      --datastore-conn-param stringToString                                   engine-specific connection options appended to the connection URI built from datastore-host (e.g. "sslmode=require" for postgres, "tls=true" for mysql) (default [])
+      --datastore-conn-param stringArray                                      engine-specific connection option as key=value, used with datastore-host; repeat the flag for more than one (e.g. "sslmode=require" for postgres, "tls=true" for mysql; mysql values are written as they would be in a DSN)
       --datastore-conn-pool-read-healthcheck-interval duration                amount of time between connection health checks in a remote datastore's connection pool (default 30s)
       --datastore-conn-pool-read-max-idletime duration                        maximum amount of time a connection can idle in a remote datastore's connection pool (default 30m0s)
       --datastore-conn-pool-read-max-lifetime duration                        maximum amount of time a connection can live in a remote datastore's connection pool (default 30m0s)
@@ -141,7 +141,7 @@ spicedb datastore delete-relationships [flags]
       --datastore-gc-interval duration                                        how often the background worker deletes data that has aged out of the gc window; affects disk usage only, never which revisions are readable (Postgres and MySQL only) (default 3m0s)
       --datastore-gc-max-operation-time duration                              maximum amount of time a garbage collection pass can operate before timing out (Postgres and MySQL only) (default 1m0s)
       --datastore-gc-window duration                                          how far into the past clients may read: revisions older than this are rejected as stale, regardless of whether their data has been physically deleted yet (default 24h0m0s)
-      --datastore-host string                                                 datastore host, as an alternative to datastore-conn-uri
+      --datastore-host string                                                 datastore host, as an alternative to datastore-conn-uri (Postgres, CockroachDB and MySQL only)
       --datastore-include-query-parameters-in-traces[=true|false]             include query parameters in traces (Postgres and CockroachDB drivers only)
       --datastore-max-tx-retries int                                          number of times a retriable transaction should be retried; waits back off exponentially up to 10s (default 10)
       --datastore-migration-phase string                                      datastore-specific flag that should be used to signal to a datastore which phase of a multi-step migration it is in
@@ -215,7 +215,7 @@ spicedb datastore gc [flags]
       --datastore-bootstrap-overwrite[=true|false]                            overwrite any existing data with bootstrap data (this can be quite slow)
       --datastore-bootstrap-timeout duration                                  maximum duration before timeout for the bootstrap data to be written (default 10s)
       --datastore-conn-max-lifetime-jitter duration                           waits rand(0, jitter) after a connection is open for max lifetime to actually close the connection (default: 20% of max lifetime, 30m for CockroachDB)
-      --datastore-conn-param stringToString                                   engine-specific connection options appended to the connection URI built from datastore-host (e.g. "sslmode=require" for postgres, "tls=true" for mysql) (default [])
+      --datastore-conn-param stringArray                                      engine-specific connection option as key=value, used with datastore-host; repeat the flag for more than one (e.g. "sslmode=require" for postgres, "tls=true" for mysql; mysql values are written as they would be in a DSN)
       --datastore-conn-pool-read-healthcheck-interval duration                amount of time between connection health checks in a remote datastore's connection pool (default 30s)
       --datastore-conn-pool-read-max-idletime duration                        maximum amount of time a connection can idle in a remote datastore's connection pool (default 30m0s)
       --datastore-conn-pool-read-max-lifetime duration                        maximum amount of time a connection can live in a remote datastore's connection pool (default 30m0s)
@@ -240,7 +240,7 @@ spicedb datastore gc [flags]
       --datastore-gc-interval duration                                        how often the background worker deletes data that has aged out of the gc window; affects disk usage only, never which revisions are readable (Postgres and MySQL only) (default 3m0s)
       --datastore-gc-max-operation-time duration                              maximum amount of time a garbage collection pass can operate before timing out (Postgres and MySQL only) (default 1m0s)
       --datastore-gc-window duration                                          how far into the past clients may read: revisions older than this are rejected as stale, regardless of whether their data has been physically deleted yet (default 24h0m0s)
-      --datastore-host string                                                 datastore host, as an alternative to datastore-conn-uri
+      --datastore-host string                                                 datastore host, as an alternative to datastore-conn-uri (Postgres, CockroachDB and MySQL only)
       --datastore-include-query-parameters-in-traces[=true|false]             include query parameters in traces (Postgres and CockroachDB drivers only)
       --datastore-max-tx-retries int                                          number of times a retriable transaction should be retried; waits back off exponentially up to 10s (default 10)
       --datastore-migration-phase string                                      datastore-specific flag that should be used to signal to a datastore which phase of a multi-step migration it is in
@@ -327,12 +327,12 @@ spicedb datastore migrate [revision] [flags]
 ### Options
 
 ```
-      --datastore-conn-param stringToString          engine-specific connection options appended to the connection URI built from datastore-host (e.g. "sslmode=require" for postgres, "tls=true" for mysql) (default [])
+      --datastore-conn-param stringArray             engine-specific connection option as key=value, used with datastore-host; repeat the flag for more than one (e.g. "sslmode=require" for postgres, "tls=true" for mysql; mysql values are written as they would be in a DSN)
       --datastore-conn-uri string                    connection string used by remote datastores (e.g. "postgres://postgres:password@localhost:5432/spicedb")
       --datastore-credentials-provider-name string   retrieve datastore credentials dynamically using ("aws-iam")
       --datastore-database string                    datastore database name, used with datastore-host
       --datastore-engine string                      type of datastore to initialize ("cockroachdb", "mysql", "postgres", "spanner") (default "memory")
-      --datastore-host string                        datastore host, as an alternative to datastore-conn-uri
+      --datastore-host string                        datastore host, as an alternative to datastore-conn-uri (Postgres, CockroachDB and MySQL only)
       --datastore-mysql-table-prefix string          prefix to add to the name of all mysql database tables
       --datastore-password string                    datastore password, used with datastore-host
       --datastore-port string                        datastore port, used with datastore-host (default "5432" for postgres, "26257" for cockroachdb, "3306" for mysql)
@@ -372,7 +372,7 @@ spicedb datastore repair [flags]
       --datastore-bootstrap-overwrite[=true|false]                            overwrite any existing data with bootstrap data (this can be quite slow)
       --datastore-bootstrap-timeout duration                                  maximum duration before timeout for the bootstrap data to be written (default 10s)
       --datastore-conn-max-lifetime-jitter duration                           waits rand(0, jitter) after a connection is open for max lifetime to actually close the connection (default: 20% of max lifetime, 30m for CockroachDB)
-      --datastore-conn-param stringToString                                   engine-specific connection options appended to the connection URI built from datastore-host (e.g. "sslmode=require" for postgres, "tls=true" for mysql) (default [])
+      --datastore-conn-param stringArray                                      engine-specific connection option as key=value, used with datastore-host; repeat the flag for more than one (e.g. "sslmode=require" for postgres, "tls=true" for mysql; mysql values are written as they would be in a DSN)
       --datastore-conn-pool-read-healthcheck-interval duration                amount of time between connection health checks in a remote datastore's connection pool (default 30s)
       --datastore-conn-pool-read-max-idletime duration                        maximum amount of time a connection can idle in a remote datastore's connection pool (default 30m0s)
       --datastore-conn-pool-read-max-lifetime duration                        maximum amount of time a connection can live in a remote datastore's connection pool (default 30m0s)
@@ -397,7 +397,7 @@ spicedb datastore repair [flags]
       --datastore-gc-interval duration                                        how often the background worker deletes data that has aged out of the gc window; affects disk usage only, never which revisions are readable (Postgres and MySQL only) (default 3m0s)
       --datastore-gc-max-operation-time duration                              maximum amount of time a garbage collection pass can operate before timing out (Postgres and MySQL only) (default 1m0s)
       --datastore-gc-window duration                                          how far into the past clients may read: revisions older than this are rejected as stale, regardless of whether their data has been physically deleted yet (default 24h0m0s)
-      --datastore-host string                                                 datastore host, as an alternative to datastore-conn-uri
+      --datastore-host string                                                 datastore host, as an alternative to datastore-conn-uri (Postgres, CockroachDB and MySQL only)
       --datastore-include-query-parameters-in-traces[=true|false]             include query parameters in traces (Postgres and CockroachDB drivers only)
       --datastore-max-tx-retries int                                          number of times a retriable transaction should be retried; waits back off exponentially up to 10s (default 10)
       --datastore-migration-phase string                                      datastore-specific flag that should be used to signal to a datastore which phase of a multi-step migration it is in
@@ -556,7 +556,7 @@ spicedb serve [flags]
       --datastore-bootstrap-overwrite[=true|false]                                      overwrite any existing data with bootstrap data (this can be quite slow)
       --datastore-bootstrap-timeout duration                                            maximum duration before timeout for the bootstrap data to be written (default 10s)
       --datastore-conn-max-lifetime-jitter duration                                     waits rand(0, jitter) after a connection is open for max lifetime to actually close the connection (default: 20% of max lifetime, 30m for CockroachDB)
-      --datastore-conn-param stringToString                                             engine-specific connection options appended to the connection URI built from datastore-host (e.g. "sslmode=require" for postgres, "tls=true" for mysql) (default [])
+      --datastore-conn-param stringArray                                                engine-specific connection option as key=value, used with datastore-host; repeat the flag for more than one (e.g. "sslmode=require" for postgres, "tls=true" for mysql; mysql values are written as they would be in a DSN)
       --datastore-conn-pool-read-healthcheck-interval duration                          amount of time between connection health checks in a remote datastore's connection pool (default 30s)
       --datastore-conn-pool-read-max-idletime duration                                  maximum amount of time a connection can idle in a remote datastore's connection pool (default 30m0s)
       --datastore-conn-pool-read-max-lifetime duration                                  maximum amount of time a connection can live in a remote datastore's connection pool (default 30m0s)
@@ -581,7 +581,7 @@ spicedb serve [flags]
       --datastore-gc-interval duration                                                  how often the background worker deletes data that has aged out of the gc window; affects disk usage only, never which revisions are readable (Postgres and MySQL only) (default 3m0s)
       --datastore-gc-max-operation-time duration                                        maximum amount of time a garbage collection pass can operate before timing out (Postgres and MySQL only) (default 1m0s)
       --datastore-gc-window duration                                                    how far into the past clients may read: revisions older than this are rejected as stale, regardless of whether their data has been physically deleted yet (default 24h0m0s)
-      --datastore-host string                                                           datastore host, as an alternative to datastore-conn-uri
+      --datastore-host string                                                           datastore host, as an alternative to datastore-conn-uri (Postgres, CockroachDB and MySQL only)
       --datastore-include-query-parameters-in-traces[=true|false]                       include query parameters in traces (Postgres and CockroachDB drivers only)
       --datastore-max-tx-retries int                                                    number of times a retriable transaction should be retried; waits back off exponentially up to 10s (default 10)
       --datastore-migration-phase string                                                datastore-specific flag that should be used to signal to a datastore which phase of a multi-step migration it is in
