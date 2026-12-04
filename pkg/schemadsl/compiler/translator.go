@@ -556,7 +556,26 @@ func translateBinary(tctx *translationContext, expressionNode *dslNode) (*core.S
 	return leftOperation, rightOperation, nil
 }
 
+// unwrapParenthesized returns the expression found inside any parentheses wrapping the given node.
+// Parentheses only group: the translation and the recorded source position are those of the
+// inner expression (e.g. `(a + b)` compiles the same as `a + b`).
+func unwrapParenthesized(expressionNode *dslNode) (*dslNode, error) {
+	for expressionNode.GetType() == dslshape.NodeTypeParenthesizedExpression {
+		innerExprNode, err := expressionNode.Lookup(dslshape.NodeParenthesizedExpressionPredicateInnerExpr)
+		if err != nil {
+			return nil, err
+		}
+		expressionNode = innerExprNode
+	}
+	return expressionNode, nil
+}
+
 func translateExpression(tctx *translationContext, expressionNode *dslNode) (*core.UsersetRewrite, error) {
+	expressionNode, err := unwrapParenthesized(expressionNode)
+	if err != nil {
+		return nil, err
+	}
+
 	translated, err := translateExpressionDirect(tctx, expressionNode)
 	if err != nil {
 		return translated, err
@@ -602,16 +621,6 @@ func translateExpressionDirect(tctx *translationContext, expressionNode *dslNode
 	}
 
 	switch expressionNode.GetType() {
-	case dslshape.NodeTypeParenthesizedExpression:
-		// Top-level parentheses do not change the meaning of the expression, so unwrap and
-		// translate the inner expression directly. This keeps the compiled rewrite shape
-		// identical to the unparenthesized form (e.g. `(a + b)` compiles the same as `a + b`).
-		innerExprNode, err := expressionNode.Lookup(dslshape.NodeParenthesizedExpressionPredicateInnerExpr)
-		if err != nil {
-			return nil, err
-		}
-		return translateExpressionDirect(tctx, innerExprNode)
-
 	case dslshape.NodeTypeUnionExpression:
 		return translate(namespace.Union, func(rewrite *core.UsersetRewrite) *core.SetOperation {
 			return rewrite.GetUnion()
@@ -641,15 +650,9 @@ func translateExpressionDirect(tctx *translationContext, expressionNode *dslNode
 }
 
 func translateExpressionOperation(tctx *translationContext, expressionOpNode *dslNode) (*core.SetOperation_Child, error) {
-	// Unwrap parenthesized operands so both the translation and the recorded source position
-	// reflect the inner expression rather than the opening parenthesis. The parentheses do not
-	// change the meaning of a single operand (e.g. `a + (b)` is equivalent to `a + b`).
-	for expressionOpNode.GetType() == dslshape.NodeTypeParenthesizedExpression {
-		innerExprNode, err := expressionOpNode.Lookup(dslshape.NodeParenthesizedExpressionPredicateInnerExpr)
-		if err != nil {
-			return nil, err
-		}
-		expressionOpNode = innerExprNode
+	expressionOpNode, err := unwrapParenthesized(expressionOpNode)
+	if err != nil {
+		return nil, err
 	}
 
 	translated, err := translateExpressionOperationDirect(tctx, expressionOpNode)
