@@ -320,33 +320,29 @@ func granularConnFlagsSet(opts *Config) []string {
 	return set
 }
 
-// resolveConnectionURI populates the connection URI from the granular connection
-// parameters when datastore-conn-uri was not supplied. Supplying both is an error, so
-// that an unnoticed leftover value can never silently win over the other.
-func resolveConnectionURI(opts *Config) error {
+// ConnectionURI returns the connection URI for the given config: datastore-conn-uri
+// when it was supplied, and otherwise one built from the granular connection
+// parameters. Supplying both is an error, so that an unnoticed leftover value can
+// never silently win over the other.
+func ConnectionURI(opts *Config) (string, error) {
 	granular := granularConnFlagsSet(opts)
 
 	if opts.URI != "" {
 		if len(granular) > 0 {
-			return fmt.Errorf("cannot specify both --datastore-conn-uri and --%s; use one or the other", strings.Join(granular, ", --"))
+			return "", fmt.Errorf("cannot specify both --datastore-conn-uri and --%s; use one or the other", strings.Join(granular, ", --"))
 		}
-		return nil
+		return opts.URI, nil
 	}
 
 	if len(granular) == 0 {
-		return nil
+		return "", nil
 	}
 
 	if opts.Host == "" {
-		return fmt.Errorf("--datastore-host is required when configuring the connection with --%s", strings.Join(granular, ", --"))
+		return "", fmt.Errorf("--datastore-host is required when configuring the connection with --%s", strings.Join(granular, ", --"))
 	}
 
-	uri, err := buildConnectionURI(opts.Engine, opts.Host, opts.Port, opts.Username, opts.Password, opts.Database, opts.ConnParams)
-	if err != nil {
-		return err
-	}
-	opts.URI = uri
-	return nil
+	return buildConnectionURI(opts.Engine, opts.Host, opts.Port, opts.Username, opts.Password, opts.Database, opts.ConnParams)
 }
 
 // NewDatastore initializes a datastore given the options
@@ -356,9 +352,11 @@ func NewDatastore(ctx context.Context, options ...ConfigOption) (datastore.Datas
 		o(opts)
 	}
 
-	if err := resolveConnectionURI(opts); err != nil {
+	uri, err := ConnectionURI(opts)
+	if err != nil {
 		return nil, err
 	}
+	opts.URI = uri
 
 	if (opts.Engine == PostgresEngine || opts.Engine == MySQLEngine) && opts.FollowerReadDelay == DefaultFollowerReadDelay {
 		// Set the default follower read delay for postgres and mysql to 0 -

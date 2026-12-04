@@ -189,6 +189,37 @@ func TestMigrateRunPassesFlagsAsExtraConfig(t *testing.T) {
 	require.Equal(t, engineName, received.ExtraConfig["datastore-engine"])
 }
 
+//nolint:gosec // the credentials below are fixtures, not real secrets
+func TestMigrateConfigFromFlagsBuildsURIFromGranularFlags(t *testing.T) {
+	cmd := &cobra.Command{Use: "migrate [revision]", RunE: migrateRun}
+	RegisterMigrateFlags(cmd)
+	require.NoError(t, cmd.Flags().Parse([]string{
+		"--datastore-engine=postgres",
+		"--datastore-host=db.example.com",
+		"--datastore-username=spicedb",
+		"--datastore-password=secret",
+		"--datastore-database=spicedb",
+		"--datastore-conn-param=sslmode=require",
+	}))
+
+	cfg, err := migrateConfigFromFlags(cmd)
+	require.NoError(t, err)
+	require.Equal(t, "postgres://spicedb:secret@db.example.com:5432/spicedb?sslmode=require", cfg.DatastoreURI)
+}
+
+func TestMigrateConfigFromFlagsRejectsURIWithGranularFlags(t *testing.T) {
+	cmd := &cobra.Command{Use: "migrate [revision]", RunE: migrateRun}
+	RegisterMigrateFlags(cmd)
+	require.NoError(t, cmd.Flags().Parse([]string{
+		"--datastore-engine=postgres",
+		"--datastore-conn-uri=postgres://db.example.com:5432/spicedb",
+		"--datastore-host=db.example.com",
+	}))
+
+	_, err := migrateConfigFromFlags(cmd)
+	require.ErrorContains(t, err, "cannot specify both --datastore-conn-uri and --datastore-host")
+}
+
 // nilDriver satisfies migrate.Driver so that a test engine can be registered;
 // no method on it is ever called.
 type nilDriver struct{}

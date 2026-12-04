@@ -384,7 +384,11 @@ func executeDeleteRelationships(cmd *cobra.Command, cfg *dscmd.Config, flags *de
 	}
 
 	isTTY := term.IsTerminal(int(os.Stdin.Fd()))
-	target := redactedTarget(cfg.Engine, cfg.URI)
+	uri, err := dscmd.ConnectionURI(cfg)
+	if err != nil {
+		return err
+	}
+	target := redactedTarget(cfg.Engine, uri)
 	if err := confirmDeletion(os.Stdin, cmd.OutOrStdout(), target, describeFilter(filter), flags.skipConfirmation, isTTY); err != nil {
 		return err
 	}

@@ -455,7 +455,7 @@ func TestBuildConnectionURIParsesForDriver(t *testing.T) {
 }
 
 //nolint:gosec // the credentials below are fixtures, not real secrets
-func TestResolveConnectionURI(t *testing.T) {
+func TestConnectionURI(t *testing.T) {
 	tests := []struct {
 		name        string
 		config      *Config
@@ -511,13 +511,13 @@ func TestResolveConnectionURI(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := resolveConnectionURI(tt.config)
+			uri, err := ConnectionURI(tt.config)
 			if tt.expectedErr != "" {
 				require.ErrorContains(t, err, tt.expectedErr)
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, tt.expectedURI, tt.config.URI)
+			require.Equal(t, tt.expectedURI, uri)
 		})
 	}
 }
@@ -565,6 +565,7 @@ func TestRegisterDatastoreFlagsIncludesGranularFlags(t *testing.T) {
 		"--datastore-conn-param=sslmode=require",
 	}))
 
-	require.NoError(t, resolveConnectionURI(opts))
-	require.Equal(t, "postgres://spicedb:secret@db.example.com:6432/spicedb?sslmode=require", opts.URI)
+	uri, err := ConnectionURI(opts)
+	require.NoError(t, err)
+	require.Equal(t, "postgres://spicedb:secret@db.example.com:6432/spicedb?sslmode=require", uri)
 }

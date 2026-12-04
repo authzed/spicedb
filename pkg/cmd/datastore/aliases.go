@@ -93,10 +93,10 @@ var (
 	WithMinOpenConns                         = dsconfig.WithMinOpenConns
 	WithOldReadReplicaConnPool               = dsconfig.WithOldReadReplicaConnPool
 	WithOverlapKey                           = dsconfig.WithOverlapKey
-	WithPassword                             = dsconfig.WithPassword
-	WithPort                                 = dsconfig.WithPort
 	WithOverlapStrategy                      = dsconfig.WithOverlapStrategy
+	WithPassword                             = dsconfig.WithPassword
 	WithPingTimeout                          = dsconfig.WithPingTimeout
+	WithPort                                 = dsconfig.WithPort
 	WithReadConnPool                         = dsconfig.WithReadConnPool
 	WithReadOnly                             = dsconfig.WithReadOnly
 	WithReadReplicaConnPool                  = dsconfig.WithReadReplicaConnPool
@@ -118,8 +118,8 @@ var (
 	WithSpannerMaxSessions                   = dsconfig.WithSpannerMaxSessions
 	WithSpannerMinSessions                   = dsconfig.WithSpannerMinSessions
 	WithTablePrefix                          = dsconfig.WithTablePrefix
-	WithUsername                             = dsconfig.WithUsername
 	WithURI                                  = dsconfig.WithURI
+	WithUsername                             = dsconfig.WithUsername
 	WithWatchBufferLength                    = dsconfig.WithWatchBufferLength
 	WithWatchBufferWriteTimeout              = dsconfig.WithWatchBufferWriteTimeout
 	WithWatchChangeBufferMaximumSize         = dsconfig.WithWatchChangeBufferMaximumSize
