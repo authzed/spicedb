@@ -88,12 +88,21 @@ func TestConnectionFlagsBehaveTheSameInEveryCommand(t *testing.T) {
 		},
 		{
 			name: "a quoted pair from the environment keeps its comma",
+			args: []string{"--datastore-engine=postgres"},
+			env: map[string]string{
+				"SPICEDB_DATASTORE_HOST":       "db.example.com",
+				"SPICEDB_DATASTORE_CONN_PARAM": `"application_name=spicedb,primary",sslmode=require`,
+			},
+			expectedURI: "postgres://db.example.com:5432?application_name=spicedb%2Cprimary&sslmode=require",
+		},
+		{
+			name: "allowed mysql conn params from the environment",
 			args: []string{"--datastore-engine=mysql"},
 			env: map[string]string{
 				"SPICEDB_DATASTORE_HOST":       "db.example.com",
-				"SPICEDB_DATASTORE_CONN_PARAM": `"charset=utf8mb4,utf8",tls=true`,
+				"SPICEDB_DATASTORE_CONN_PARAM": "tls=true,timeout=5s",
 			},
-			expectedURI: "tcp(db.example.com:3306)/?charset=utf8mb4,utf8&parseTime=true&tls=true",
+			expectedURI: "tcp(db.example.com:3306)/?parseTime=true&timeout=5s&tls=true",
 		},
 		{
 			name: "a malformed conn param from the environment is reported",
@@ -144,12 +153,31 @@ func TestConnectionFlagsBehaveTheSameInEveryCommand(t *testing.T) {
 		{
 			name:        "a conn param that overrides the host is rejected",
 			args:        []string{"--datastore-engine=cockroachdb", "--datastore-host=staging.internal", "--datastore-conn-param=host=prod.internal"},
-			expectedErr: `connection parameter "host" cannot be set with --datastore-conn-param`,
+			expectedErr: `connection parameter "host" is not supported with --datastore-conn-param; use --datastore-conn-uri instead`,
+		},
+		{
+			name:        "a conn param that changes the schema is rejected",
+			args:        []string{"--datastore-engine=postgres", "--datastore-host=db.example.com", "--datastore-conn-param=sslmode=require,options=-c search_path=archive"},
+			expectedErr: `connection parameter "options" is not supported with --datastore-conn-param`,
+		},
+		{
+			name: "a conn param from the environment that reads a service file is rejected",
+			args: []string{"--datastore-engine=postgres"},
+			env: map[string]string{
+				"SPICEDB_DATASTORE_HOST":       "db.example.com",
+				"SPICEDB_DATASTORE_CONN_PARAM": "service=prod,servicefile=/tmp/pg_service.conf",
+			},
+			expectedErr: "is not supported with --datastore-conn-param",
+		},
+		{
+			name:        "a differently-cased allowed conn param is rejected",
+			args:        []string{"--datastore-engine=postgres", "--datastore-host=db.example.com", "--datastore-conn-param=SSLMODE=require"},
+			expectedErr: `connection parameter "SSLMODE" is not supported with --datastore-conn-param`,
 		},
 		{
 			name:        "a mysql param the driver panics on is rejected",
 			args:        []string{"--datastore-engine=mysql", "--datastore-host=db.example.com", "--datastore-conn-param=strict=false"},
-			expectedErr: `connection parameter "strict" is not supported by the MySQL driver`,
+			expectedErr: `connection parameter "strict" is not supported with --datastore-conn-param`,
 		},
 		{
 			name:        "an engine without granular support is rejected",

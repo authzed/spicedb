@@ -462,7 +462,7 @@ func TestDeleteTargetCannotBeOverriddenByConnParam(t *testing.T) {
 		Host:       "staging.internal",
 		ConnParams: []string{"host=prod.internal"},
 	})
-	require.ErrorContains(t, err, `connection parameter "host" cannot be set with --datastore-conn-param`)
+	require.ErrorContains(t, err, `connection parameter "host" is not supported with --datastore-conn-param`)
 }
 
 // TestLogBulkDeleteBatchIncludesCursor guards the wiring hazard flagged from

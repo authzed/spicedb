@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -247,19 +248,21 @@ func registerConnectionFlags(flagSet *pflag.FlagSet, flagName func(string) strin
 	// The values are kept as given and split when the connection is built, so that a
 	// malformed value is reported instead of being dropped when it comes from the
 	// environment.
-	flagSet.StringArrayVar(&opts.ConnParams, flagName("datastore-conn-param"), []string{}, `engine-specific connection options as comma-separated key=value pairs, used with datastore-host; may be repeated (e.g. "sslmode=verify-full,sslrootcert=/certs/ca.crt" for postgres, "tls=true" for mysql, whose values are written as they would be in a DSN); wrap a pair that contains a comma in double quotes`)
+	flagSet.StringArrayVar(&opts.ConnParams, flagName("datastore-conn-param"), []string{}, `connection options as comma-separated key=value pairs, used with datastore-host; may be repeated. Postgres and CockroachDB accept `+strings.Join(postgresConnParams, ", ")+`; MySQL accepts `+strings.Join(mysqlConnParams, ", ")+`; any other option requires datastore-conn-uri. Wrap a pair that contains a comma in double quotes`)
 }
 
-// postgresReservedConnParams maps the connection options that would override the
-// target or credentials of a Postgres or CockroachDB connection to the granular flag
-// that sets the same thing.
-var postgresReservedConnParams = map[string]string{
-	"host":     "datastore-host",
-	"port":     "datastore-port",
-	"user":     "datastore-username",
-	"password": "datastore-password",
-	"dbname":   "datastore-database",
-	"database": "datastore-database",
+// postgresConnParams and mysqlConnParams are the only connection options accepted
+// alongside the granular connection flags. They are limited to options that cannot
+// change which server, database, schema or user the connection uses, and that read no
+// file other than the TLS certificates and key; anything else requires a full
+// connection URI. Keys are matched exactly, as the drivers match them.
+var (
+	postgresConnParams = []string{"sslmode", "sslrootcert", "sslcert", "sslkey", "sslsni", "application_name", "connect_timeout", "default_query_exec_mode"}
+	mysqlConnParams    = []string{"tls", "parseTime", "timeout", "readTimeout", "writeTimeout"}
+)
+
+func unsupportedConnParamError(name string) error {
+	return fmt.Errorf("connection parameter %q is not supported with --datastore-conn-param; use --datastore-conn-uri instead", name)
 }
 
 // parseConnParams reads the values of datastore-conn-param into a map. Each value holds
@@ -328,10 +331,8 @@ func buildConnectionURI(engine, host, port, username, password, database string,
 func buildPostgresURI(host, port, username, password, database string, params map[string]string) (string, error) {
 	query := make(url.Values, len(params))
 	for name, value := range params {
-		// A query parameter takes precedence over the same setting in the rest of the
-		// URI, so these would silently redirect the connection.
-		if flag, ok := postgresReservedConnParams[name]; ok {
-			return "", fmt.Errorf("connection parameter %q cannot be set with --datastore-conn-param; use --%s instead", name, flag)
+		if !slices.Contains(postgresConnParams, name) {
+			return "", unsupportedConnParamError(name)
 		}
 		query.Set(name, value)
 	}
@@ -352,42 +353,44 @@ func buildPostgresURI(host, port, username, password, database string, params ma
 	return uri.String(), nil
 }
 
-// buildMySQLDSN constructs a DSN with the driver's own parser and formatter, since a
-// MySQL DSN is not a URL: credentials are written verbatim, and whether a parameter
-// value is percent-decoded depends on the parameter.
+// buildMySQLDSN constructs a DSN with the driver's own config type and formatter, since
+// a MySQL DSN is not a URL and its credentials are written verbatim.
 func buildMySQLDSN(host, port, username, password, database string, params map[string]string) (string, error) {
-	pairs := make([]string, 0, len(params))
-	for name, value := range params {
-		if name == "strict" {
-			return "", errors.New(`connection parameter "strict" is not supported by the MySQL driver`)
-		}
-		pair := name + "=" + value
-		if strings.ContainsAny(pair, "&/") {
-			return "", fmt.Errorf("connection parameter %q must be URL-encoded as it would be in a MySQL DSN", name)
-		}
-		// The driver's errors include the value, so they are not passed on.
-		if _, err := parseMySQLDSN("/?" + pair); err != nil {
-			return "", fmt.Errorf("invalid value for connection parameter %q", name)
-		}
-		pairs = append(pairs, pair)
-	}
-
-	cfg, err := parseMySQLDSN("/?" + strings.Join(pairs, "&"))
-	if err != nil {
-		return "", errors.New("invalid combination of connection parameters")
-	}
-
-	// parseTime is required for the datastore to scan timestamps into time.Time.
-	if _, ok := params["parseTime"]; ok && !cfg.ParseTime {
-		return "", errors.New(`connection parameter "parseTime" must be true for the MySQL datastore`)
-	}
-	cfg.ParseTime = true
-
+	cfg := mysqldriver.NewConfig()
 	cfg.Net = "tcp"
 	cfg.Addr = net.JoinHostPort(host, port)
 	cfg.User = username
 	cfg.Passwd = password
 	cfg.DBName = database
+	// parseTime is required for the datastore to scan timestamps into time.Time.
+	cfg.ParseTime = true
+
+	for name, value := range params {
+		// The values are interpreted as the driver's DSN parser would. Errors do not
+		// wrap the underlying one, which can include the value.
+		var err error
+		switch name {
+		case "tls":
+			cfg.TLSConfig, err = mysqlTLSConfig(value)
+		case "parseTime":
+			if parseTime, isBool := mysqlBool(value); !isBool {
+				err = errors.New("not a boolean")
+			} else if !parseTime {
+				return "", errors.New(`connection parameter "parseTime" must be true for the MySQL datastore`)
+			}
+		case "timeout":
+			cfg.Timeout, err = time.ParseDuration(value)
+		case "readTimeout":
+			cfg.ReadTimeout, err = time.ParseDuration(value)
+		case "writeTimeout":
+			cfg.WriteTimeout, err = time.ParseDuration(value)
+		default:
+			return "", unsupportedConnParamError(name)
+		}
+		if err != nil {
+			return "", fmt.Errorf("invalid value for connection parameter %q", name)
+		}
+	}
 	dsn := cfg.FormatDSN()
 
 	// Some values, such as a username containing a colon, cannot be written in a DSN.
@@ -410,6 +413,29 @@ func buildMySQLDSN(host, port, username, password, database string, params map[s
 		}
 	}
 	return dsn, nil
+}
+
+// mysqlBool reads a boolean as the MySQL driver's DSN parser does.
+func mysqlBool(value string) (parsed bool, isBool bool) {
+	switch value {
+	case "1", "true", "TRUE", "True":
+		return true, true
+	case "0", "false", "FALSE", "False":
+		return false, true
+	}
+	return false, false
+}
+
+// mysqlTLSConfig reads the tls option as the MySQL driver's DSN parser does. The driver
+// also accepts the name of a TLS config registered with it, but SpiceDB registers none.
+func mysqlTLSConfig(value string) (string, error) {
+	if enabled, isBool := mysqlBool(value); isBool {
+		return strconv.FormatBool(enabled), nil
+	}
+	if lowered := strings.ToLower(value); lowered == "skip-verify" || lowered == "preferred" {
+		return lowered, nil
+	}
+	return "", errors.New("unknown tls mode")
 }
 
 // parseMySQLDSN parses a DSN with the MySQL driver, which panics on some parameters

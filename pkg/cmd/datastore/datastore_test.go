@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5"
@@ -322,8 +323,8 @@ func TestBuildConnectionURI(t *testing.T) {
 			username:   "root",
 			password:   "rootpass",
 			database:   "mydb",
-			connParams: []string{"tls=skip-verify", "charset=utf8mb4"},
-			expected:   "root:rootpass@tcp(localhost:3306)/mydb?charset=utf8mb4&parseTime=true&tls=skip-verify",
+			connParams: []string{"tls=skip-verify", "timeout=5s", "readTimeout=30s", "writeTimeout=1m"},
+			expected:   "root:rootpass@tcp(localhost:3306)/mydb?parseTime=true&readTimeout=30s&timeout=5s&tls=skip-verify&writeTimeout=1m0s",
 		},
 		{
 			name:        "mysql rejects parseTime=false, which the datastore cannot use",
@@ -354,15 +355,6 @@ func TestBuildConnectionURI(t *testing.T) {
 			database:    "mydb",
 			connParams:  []string{"parseTime=yes-please"},
 			expectedErr: `invalid value for connection parameter "parseTime"`,
-		},
-		{
-			name:        "mysql rejects a parameter value that is not DSN-encoded",
-			engine:      MySQLEngine,
-			host:        "localhost",
-			username:    "root",
-			database:    "mydb",
-			connParams:  []string{"loc=Asia/Tokyo"},
-			expectedErr: `connection parameter "loc" must be URL-encoded as it would be in a MySQL DSN`,
 		},
 		{
 			name:        "mysql rejects a username that a DSN cannot represent",
@@ -400,14 +392,14 @@ func TestBuildConnectionURI(t *testing.T) {
 			engine:     PostgresEngine,
 			host:       "localhost",
 			database:   "testdb",
-			connParams: []string{`"options=-c search_path=a,b",sslmode=require`},
-			expected:   "postgres://localhost:5432/testdb?options=-c%20search_path%3Da%2Cb&sslmode=require",
+			connParams: []string{`"application_name=spicedb,primary",sslmode=require`},
+			expected:   "postgres://localhost:5432/testdb?application_name=spicedb%2Cprimary&sslmode=require",
 		},
 		{
 			name:        "an unquoted comma inside a value is rejected rather than read as part of it",
-			engine:      MySQLEngine,
+			engine:      PostgresEngine,
 			host:        "localhost",
-			connParams:  []string{"charset=utf8mb4,utf8"},
+			connParams:  []string{"application_name=spicedb,primary"},
 			expectedErr: "--datastore-conn-param value 1 must be a comma-separated list of key=value pairs; wrap a pair that contains a comma in double quotes",
 		},
 		{
@@ -431,15 +423,6 @@ func TestBuildConnectionURI(t *testing.T) {
 			database:   "testdb",
 			connParams: []string{"", "sslmode=require"},
 			expected:   "postgres://localhost:5432/testdb?sslmode=require",
-		},
-		{
-			name:        "mysql rejects the strict param, which the driver panics on",
-			engine:      MySQLEngine,
-			host:        "localhost",
-			username:    "root",
-			database:    "mydb",
-			connParams:  []string{"strict=false"},
-			expectedErr: `connection parameter "strict" is not supported by the MySQL driver`,
 		},
 		{
 			name:        "postgres rejects a password without a username",
@@ -477,19 +460,42 @@ func TestBuildConnectionURI(t *testing.T) {
 			expectedErr: "--datastore-host must be a hostname or an IP address",
 		},
 		{
+			name:       "a connection param value may contain an equals sign",
+			engine:     PostgresEngine,
+			host:       "localhost",
+			database:   "testdb",
+			connParams: []string{"application_name=role=primary"},
+			expected:   "postgres://localhost:5432/testdb?application_name=role%3Dprimary",
+		},
+		{
+			name:        "mysql rejects an invalid timeout",
+			engine:      MySQLEngine,
+			host:        "localhost",
+			connParams:  []string{"timeout=soon"},
+			expectedErr: `invalid value for connection parameter "timeout"`,
+		},
+		{
+			name:        "mysql rejects the name of a custom tls config, since none are registered",
+			engine:      MySQLEngine,
+			host:        "localhost",
+			connParams:  []string{"tls=custom"},
+			expectedErr: `invalid value for connection parameter "tls"`,
+		},
+		{
+			name:       "mysql reads tls and parseTime as the driver does",
+			engine:     MySQLEngine,
+			host:       "localhost",
+			username:   "root",
+			database:   "mydb",
+			connParams: []string{"tls=Skip-Verify", "parseTime=True"},
+			expected:   "root@tcp(localhost:3306)/mydb?parseTime=true&tls=skip-verify",
+		},
+		{
 			name:        "a repeated connection param is rejected",
 			engine:      PostgresEngine,
 			host:        "localhost",
 			connParams:  []string{"sslmode=require", "sslmode=disable"},
 			expectedErr: `connection parameter "sslmode" is specified more than once`,
-		},
-		{
-			name:       "a connection param value may contain an equals sign",
-			engine:     PostgresEngine,
-			host:       "localhost",
-			database:   "testdb",
-			connParams: []string{"options=-c statement_timeout=5s"},
-			expected:   "postgres://localhost:5432/testdb?options=-c%20statement_timeout%3D5s",
 		},
 		{
 			name:        "unsupported engine returns an error",
@@ -590,7 +596,7 @@ func TestBuildConnectionURIParsesForDriver(t *testing.T) {
 	})
 
 	t.Run("mysql", func(t *testing.T) {
-		dsn, err := buildConnectionURI(MySQLEngine, "localhost", "3306", username, password, "mydb", []string{"charset=utf8mb4"})
+		dsn, err := buildConnectionURI(MySQLEngine, "localhost", "3306", username, password, "mydb", []string{"tls=true", "timeout=5s"})
 		require.NoError(t, err)
 
 		cfg, err := mysqldriver.ParseDSN(dsn)
@@ -600,64 +606,115 @@ func TestBuildConnectionURIParsesForDriver(t *testing.T) {
 		require.Equal(t, "mydb", cfg.DBName)
 		require.Equal(t, "localhost:3306", cfg.Addr)
 		require.True(t, cfg.ParseTime)
+		require.Equal(t, "true", cfg.TLSConfig)
+		require.Equal(t, 5*time.Second, cfg.Timeout)
 	})
 }
 
-// TestBuildConnectionURIRejectsParamsThatOverrideGranularFlags guards against a
-// connection param redirecting the connection: pgx lets a query parameter such as host
-// take precedence over the URI authority built from the granular flags.
-func TestBuildConnectionURIRejectsParamsThatOverrideGranularFlags(t *testing.T) {
-	for param, flag := range map[string]string{
-		"host":     "--datastore-host",
-		"port":     "--datastore-port",
-		"user":     "--datastore-username",
-		"password": "--datastore-password",
-		"dbname":   "--datastore-database",
-		"database": "--datastore-database",
-	} {
-		for _, engine := range []string{PostgresEngine, CockroachEngine} {
-			t.Run(engine+"/"+param, func(t *testing.T) {
-				_, err := buildConnectionURI(engine, "staging", "", "testuser", "", "testdb", []string{param + "=overriding-value"})
-				require.ErrorContains(t, err, fmt.Sprintf("connection parameter %q cannot be set with --datastore-conn-param; use %s instead", param, flag))
-				require.NotContains(t, err.Error(), "overriding-value")
+// TestBuildConnectionURIAcceptsOnlyAllowedParams asserts that the connection params are
+// an allowlist. A param that is not on it could redirect the connection (host,
+// hostaddr, service), change the schema it works on (options), supply credentials
+// (passfile, sslpassword), or do something else that the granular flags do not show.
+func TestBuildConnectionURIAcceptsOnlyAllowedParams(t *testing.T) {
+	allowed := map[string][]string{
+		PostgresEngine:  {"sslmode=verify-full", "sslrootcert=/certs/ca.crt", "sslcert=/certs/tls.crt", "sslkey=/certs/tls.key", "sslsni=0", "application_name=spicedb", "connect_timeout=5", "default_query_exec_mode=exec"},
+		CockroachEngine: {"sslmode=verify-full", "sslrootcert=/certs/ca.crt", "sslcert=/certs/tls.crt", "sslkey=/certs/tls.key", "sslsni=0", "application_name=spicedb", "connect_timeout=5", "default_query_exec_mode=exec"},
+		MySQLEngine:     {"tls=true", "parseTime=true", "timeout=5s", "readTimeout=5s", "writeTimeout=5s"},
+	}
+	for engine, params := range allowed {
+		for _, param := range params {
+			t.Run(engine+"/allowed/"+param, func(t *testing.T) {
+				_, err := buildConnectionURI(engine, "localhost", "", "testuser", "", "testdb", []string{param})
+				require.NoError(t, err)
+			})
+		}
+	}
+
+	rejected := map[string][]string{
+		PostgresEngine: {
+			// The target and credentials, which the granular flags set.
+			"host", "hostaddr", "port", "user", "password", "dbname", "database",
+			// Settings read from a file, or that select what is read from one.
+			"service", "servicefile", "passfile", "sslpassword",
+			// Settings that change which server or schema is used.
+			"options", "search_path", "target_session_attrs",
+			// Keys are case-sensitive, so these are not the allowed or the dangerous ones.
+			"SSLMODE", "SslRootCert", "Host", "OPTIONS",
+			// Aliases and options that are simply not on the list.
+			"ssl", "sslcertmode", "krbsrvname", "pool_max_conns", "statement_cache_capacity",
+		},
+		MySQLEngine: {
+			"strict", "allowAllFiles", "allowCleartextPasswords", "multiStatements", "interpolateParams",
+			"serverPubKey", "charset", "loc", "sql_mode",
+			"TLS", "parsetime", "Timeout",
+		},
+	}
+	rejected[CockroachEngine] = rejected[PostgresEngine]
+	for engine, keys := range rejected {
+		for _, key := range keys {
+			t.Run(engine+"/rejected/"+key, func(t *testing.T) {
+				_, err := buildConnectionURI(engine, "staging", "", "testuser", "", "testdb", []string{key + "=some-value"})
+				require.EqualError(t, err, fmt.Sprintf("connection parameter %q is not supported with --datastore-conn-param; use --datastore-conn-uri instead", key))
 			})
 		}
 	}
 }
 
-// TestBuildConnectionURIParamsKeepTheirMeaning asserts that connection param values
-// reach the driver as they were given.
-func TestBuildConnectionURIParamsKeepTheirMeaning(t *testing.T) {
-	t.Run("postgres values with spaces and plus signs", func(t *testing.T) {
-		uri, err := buildConnectionURI(PostgresEngine, "localhost", "", "testuser", "", "testdb", []string{
-			"application_name=Spice DB",
-			"options=-c search_path=a+b",
+// TestBuildConnectionURIParamsCannotChangeTheTarget asserts, through the drivers' own
+// parsers, that every allowed param together leaves the target and credentials as the
+// granular flags set them.
+func TestBuildConnectionURIParamsCannotChangeTheTarget(t *testing.T) {
+	t.Run("postgres", func(t *testing.T) {
+		uri, err := buildConnectionURI(PostgresEngine, "db.example.com", "6432", "testuser", "testpass", "testdb", []string{
+			"sslmode=disable", "sslsni=0", "application_name=Spice DB+1", "connect_timeout=5", "default_query_exec_mode=exec",
 		})
 		require.NoError(t, err)
 
 		cfg, err := pgx.ParseConfig(uri)
 		require.NoError(t, err)
-		require.Equal(t, "Spice DB", cfg.RuntimeParams["application_name"])
-		require.Equal(t, "-c search_path=a+b", cfg.RuntimeParams["options"])
+		require.Equal(t, "db.example.com", cfg.Host)
+		require.Equal(t, uint16(6432), cfg.Port)
+		require.Equal(t, "testuser", cfg.User)
+		require.Equal(t, "testpass", cfg.Password)
+		require.Equal(t, "testdb", cfg.Database)
+		require.Empty(t, cfg.Fallbacks)
+		require.Equal(t, map[string]string{"application_name": "Spice DB+1"}, cfg.RuntimeParams)
+		require.Equal(t, 5*time.Second, cfg.ConnectTimeout)
+		require.Equal(t, pgx.QueryExecModeExec, cfg.DefaultQueryExecMode)
 	})
 
-	t.Run("mysql driver options and system variables", func(t *testing.T) {
-		dsn, err := buildConnectionURI(MySQLEngine, "localhost", "", "root", "", "mydb", []string{
-			`"charset=utf8mb4,utf8"`,
-			"loc=Asia%2FTokyo",
-			"tls=skip-verify",
-			"sql_mode=%27ANSI_QUOTES%2CNO_BACKSLASH_ESCAPES%27",
+	t.Run("mysql", func(t *testing.T) {
+		dsn, err := buildConnectionURI(MySQLEngine, "db.example.com", "3307", "root", "rootpass", "mydb", []string{
+			"tls=preferred", "parseTime=1", "timeout=5s", "readTimeout=6s", "writeTimeout=7s",
 		})
 		require.NoError(t, err)
 
 		cfg, err := mysqldriver.ParseDSN(dsn)
 		require.NoError(t, err)
-		require.Equal(t, "Asia/Tokyo", cfg.Loc.String())
-		require.Equal(t, "skip-verify", cfg.TLSConfig)
-		require.Equal(t, map[string]string{"sql_mode": "'ANSI_QUOTES,NO_BACKSLASH_ESCAPES'"}, cfg.Params)
-		// The charset list is not exported by the driver, so it is checked as written.
-		require.Contains(t, dsn, "charset=utf8mb4,utf8&")
+		require.Equal(t, "tcp", cfg.Net)
+		require.Equal(t, "db.example.com:3307", cfg.Addr)
+		require.Equal(t, "root", cfg.User)
+		require.Equal(t, "rootpass", cfg.Passwd)
+		require.Equal(t, "mydb", cfg.DBName)
+		require.Empty(t, cfg.Params)
+		require.Equal(t, "preferred", cfg.TLSConfig)
+		require.True(t, cfg.ParseTime)
 	})
+}
+
+// TestBuildMySQLDSNValuesCannotAddParams asserts that a value cannot smuggle a second
+// DSN parameter past the allowlist.
+func TestBuildMySQLDSNValuesCannotAddParams(t *testing.T) {
+	for _, param := range []string{
+		"tls=true&allowAllFiles=true",
+		"timeout=5s&allowAllFiles=true",
+		"parseTime=true&strict=true",
+	} {
+		t.Run(param, func(t *testing.T) {
+			_, err := buildConnectionURI(MySQLEngine, "localhost", "", "root", "", "mydb", []string{param})
+			require.ErrorContains(t, err, "invalid value for connection parameter")
+		})
+	}
 }
 
 // TestParseMySQLDSNTurnsDriverPanicsIntoErrors asserts that a parameter the driver
@@ -679,11 +736,12 @@ func TestBuildConnectionURIErrorsOmitValues(t *testing.T) {
 		engine string
 		param  string
 	}{
-		"no separator":          {PostgresEngine, secret},
-		"reserved postgres key": {PostgresEngine, "password=" + secret},
-		"invalid mysql bool":    {MySQLEngine, "parseTime=" + secret},
-		"invalid mysql tls":     {MySQLEngine, "tls=" + secret},
-		"unencoded mysql value": {MySQLEngine, "loc=" + secret + "/x"},
+		"no separator":             {PostgresEngine, secret},
+		"unsupported postgres key": {PostgresEngine, "password=" + secret},
+		"unsupported mysql key":    {MySQLEngine, "loc=" + secret},
+		"invalid mysql bool":       {MySQLEngine, "parseTime=" + secret},
+		"invalid mysql tls":        {MySQLEngine, "tls=" + secret},
+		"invalid mysql timeout":    {MySQLEngine, "timeout=" + secret},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := buildConnectionURI(tc.engine, "localhost", "", "testuser", "", "testdb", []string{tc.param})
