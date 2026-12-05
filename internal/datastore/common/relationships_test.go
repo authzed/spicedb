@@ -6,6 +6,8 @@ import (
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/mock/gomock"
 
 	"github.com/authzed/spicedb/pkg/datastore"
@@ -239,4 +241,58 @@ func TestQueryRelationshipsDoesNotYieldAfterConsumerStops(t *testing.T) {
 	}
 	require.Len(t, errs, 1)
 	require.ErrorIs(t, errs[0], context.Canceled)
+}
+
+func TestQueryRelationshipsRecordsErrorAfterConsumerStops(t *testing.T) {
+	schema := NewSchemaInformationWithOptions(
+		WithRelationshipTableName("relationtuples"),
+		WithColNamespace("ns"),
+		WithColObjectID("object_id"),
+		WithColRelation("relation"),
+		WithColUsersetNamespace("subject_ns"),
+		WithColUsersetObjectID("subject_object_id"),
+		WithColUsersetRelation("subject_relation"),
+		WithColCaveatName("caveat"),
+		WithColCaveatContext("caveat_context"),
+		WithColExpiration("expiration"),
+		WithPlaceholderFormat(sq.Question),
+		WithPaginationFilterType(TupleComparison),
+		WithColumnOptimization(ColumnOptimizationOptionStaticValues),
+		WithNowFunction("NOW"),
+	)
+	filterer := NewSchemaQueryFiltererForRelationshipsSelect(*schema, 100).FilterToResourceType("document")
+	builder := RelationshipsQueryBuilder{
+		Schema:           *schema,
+		filteringValues:  filterer.filteringColumnTracker,
+		baseQueryBuilder: filterer,
+	}
+
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	ctx, span := provider.Tracer("test").Start(t.Context(), "QueryRelationships")
+
+	iterator, err := QueryRelationships[Rows, map[string]any](ctx, builder, failsAfterCallbackQuerier{}, nil)
+	require.NoError(t, err)
+
+	for _, err := range iterator {
+		require.NoError(t, err)
+		break
+	}
+	span.End()
+
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+
+	var recorded []string
+	for _, event := range spans[0].Events() {
+		if event.Name == "exception" {
+			for _, attr := range event.Attributes {
+				if attr.Key == "exception.message" {
+					recorded = append(recorded, attr.Value.AsString())
+				}
+			}
+		}
+	}
+	require.Len(t, recorded, 1)
+	require.Contains(t, recorded[0], context.Canceled.Error())
 }
