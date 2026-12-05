@@ -242,6 +242,14 @@ type resourceDispatchTracker struct {
 	cancelDispatch context.CancelFunc
 	resourceID     string
 
+	// ttuCaveat accumulates, via AND, the caveats on THIS resource's tupleset (arrow) edges.
+	// It MUST stay per resource: a caveat gates only its own resource's edge and says NOTHING
+	// about any other resource ID dispatched in the same request. It is written ONLY in the main
+	// dispatch loop (a single goroutine) and read ONLY after every task has joined, so unlike the
+	// fields below it needs no lock. See lookupViaIntersectionTupleToUserset for why a shared,
+	// request-scoped caveat here produced a wrong authorization decision.
+	ttuCaveat *core.CaveatExpression
+
 	subjectsSet datasets.SubjectSet // GUARDED_BY(lock)
 	metadata    *v1.ResponseMeta    // GUARDED_BY(lock)
 
@@ -288,17 +296,10 @@ func lookupViaIntersectionTupleToUserset(
 
 	// For each found tuple, dispatch a lookup subjects request and collect its results.
 	// We need to intersect between *all* the found subjects for each resource ID.
-	var ttuCaveat *core.CaveatExpression
 	taskrunner := taskrunner.NewPreloadedTaskRunner(cancelCtx, cl.concurrencyLimit, 1)
 	for rel, err := range it {
 		if err != nil {
 			return err
-		}
-
-		// If the relationship has a caveat, add it to the overall TTU caveat. Since this is an intersection
-		// of *all* branches, the caveat will be applied to all found subjects, so this is a safe approach.
-		if rel.OptionalCaveat != nil {
-			ttuCaveat = caveatAnd(ttuCaveat, wrapCaveat(rel.OptionalCaveat))
 		}
 
 		if err := namespace.CheckNamespaceAndRelation(ctx, rel.Subject.ObjectType, ttu.GetComputedUserset().Relation, false, sr); err != nil {
@@ -325,6 +326,20 @@ func lookupViaIntersectionTupleToUserset(
 				lock:           sync.Mutex{},
 			}
 			resourceDispatchTrackerByResourceID[resourceID] = dispatchInfoForResource
+		}
+
+		// If the tupleset relationship carries a caveat, AND it into THIS resource's accumulated
+		// caveat. Because `permission p = rel.all(x)` is an intersection of *all* of one resource's
+		// arrow edges, ANDing every caveated branch for that resource is correct.
+		//
+		// This MUST be the per-resource tracker, NOT a request-scoped variable. A single
+		// DispatchLookupSubjects normally carries 2+ resource IDs (the nested-dispatch case). The
+		// previous shared variable accumulated resource A's edge caveat and then, at the final apply
+		// below, imposed it on EVERY resource's subjects — so a subject that was an UNCONDITIONAL
+		// viewer of resource B (via B's own uncaveated edge) was marked conditional, and a client
+		// evaluating the condition false SILENTLY DROPPED it: a wrong, over-restrictive decision.
+		if rel.OptionalCaveat != nil {
+			dispatchInfoForResource.ttuCaveat = caveatAnd(dispatchInfoForResource.ttuCaveat, wrapCaveat(rel.OptionalCaveat))
 		}
 
 		rel := rel
@@ -416,7 +431,9 @@ func lookupViaIntersectionTupleToUserset(
 
 	for incomingResourceID, tracker := range resourceDispatchTrackerByResourceID {
 		currentSubjects := tracker.subjectsSet
-		currentSubjects = currentSubjects.WithParentCaveatExpression(ttuCaveat)
+		// Apply ONLY this resource's accumulated arrow-edge caveat. Using a request-scoped caveat
+		// here cross-contaminated resources (see the dispatch loop above).
+		currentSubjects = currentSubjects.WithParentCaveatExpression(tracker.ttuCaveat)
 		currentSubjectsByResourceID[incomingResourceID] = currentSubjects.AsFoundSubjects()
 
 		metadata = combineResponseMetadata(metadata, tracker.metadata)
