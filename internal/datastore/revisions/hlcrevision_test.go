@@ -292,18 +292,103 @@ func TestHLCToFromDecimal(t *testing.T) {
 	}
 }
 
-func TestFailsIfLogicalClockExceedsMaxUin32(t *testing.T) {
-	expectedError := "received logical lock that exceeds MaxUint32 (9999999999 > 4294967295): revision \"0.9999999999\""
-	require.PanicsWithValue(t, expectedError, func() {
-		_, _ = HLCRevisionFromString("0.9999999999")
-	})
+// TestRejectsOutOfRangeLogicalClock is the fixed counterpart of what used to be
+// TestFailsIfLogicalClockExceedsMaxUin32. A logical clock that will not fit the stored uint32 is
+// malformed CLIENT input (these strings reach the parser from ZedTokens), so the parser now returns
+// the clean "invalid revision string" error instead of a MustBugf.
+//
+// Before the fix, the first case ("0.9999999999") PANICKED under test (MustBugf) and emitted a
+// "BUG: <stack trace>" error in production, while the last case ("1234567890.4000000000") was
+// ACCEPTED and round-tripped through String() to the garbage "1234567890.-294967296": the offset
+// add overflowed the uint32 silently. Both are now rejected the same clean way.
+func TestRejectsOutOfRangeLogicalClock(t *testing.T) {
+	tcs := []string{
+		"0.9999999999",          // fixed-point 9999999999 > MaxUint32 (old MustBugf panic)
+		"1234567890.5",          // fixed-point 5000000000 > MaxUint32 (old MustBugf panic)
+		"1234567890.9999999999", // fixed-point 9999999999 > MaxUint32 (old MustBugf panic)
+		"1234567890.4000000000", // in (maxLogicalClock, MaxUint32] (old silent corruption)
+		"0.3079215104",          // maxLogicalClock + 1: first value that overflows the stored uint32
+		"0.00000000000",         // 11-digit fraction, wider than the CRDB contract (old MustBugf)
+	}
+
+	for _, tc := range tcs {
+		t.Run(tc, func(t *testing.T) {
+			// MUST NOT panic: a bad ZedToken is client input, not a bug.
+			require.NotPanics(t, func() {
+				_, err := HLCRevisionFromString(tc)
+				require.Error(t, err)
+				require.ErrorContains(t, err, "invalid revision string")
+				// The error MUST be the clean input error, NOT MustBugf: no "BUG:" label and no
+				// captured stack (MustBugf's ErrorStack would leak goroutine frames to the client).
+				require.NotContains(t, err.Error(), "BUG:")
+				require.NotContains(t, err.Error(), "goroutine")
+				require.NotContains(t, err.Error(), ".go:")
+			})
+		})
+	}
 }
 
-// maxLogicalClockInString is the largest logical clock a revision string can carry before the
-// stored value wraps: the parser adds logicalClockOffset to whatever it reads and keeps the sum in
-// a uint32. Larger values wrap around and then compare as small ones - a parser quirk that predates
-// sort keys, not something they introduce.
-var maxLogicalClockInString = math.MaxUint32 - logicalClockOffset
+// TestAcceptsBoundaryLogicalClock pins the inclusive upper boundary: the largest logical clock that
+// still fits the stored uint32 (maxLogicalClock) is accepted and its stored value is exactly
+// MaxUint32. One above it is rejected by TestRejectsOutOfRangeLogicalClock. This is the line between
+// a valid revision and invalid input, so it is asserted directly.
+func TestAcceptsBoundaryLogicalClock(t *testing.T) {
+	require.Equal(t, uint64(3079215103), maxLogicalClock, "maxLogicalClock changed; the offset or stored width moved")
+
+	rev, err := HLCRevisionFromString("0.3079215103")
+	require.NoError(t, err)
+
+	require.Equal(t, uint32(math.MaxUint32), rev.logicalclock,
+		"boundary logical clock must fill the uint32 exactly: %d", rev.logicalclock)
+	require.Equal(t, "0.3079215103", rev.String())
+}
+
+// TestValidRevisionRoundTripIdentity proves the fix did NOT change behavior for good input: every
+// revision string in canonical form (the form CRDB emits and String() produces, with a
+// logicalClockLength-digit fraction) parses and re-serializes byte-identically, and re-parsing that
+// output yields the same revision. These are the real-world logical clocks (small per-nanosecond
+// counters) that the out-of-range guard must leave untouched. If the offset value or the stored
+// representation ever drifts, these round trips break.
+func TestValidRevisionRoundTripIdentity(t *testing.T) {
+	canonical := []string{
+		"0.0000000000",
+		"1.0000000000",
+		"42.0000000000",
+		"-1.0000000000",
+		"1.0000000023",
+		"1703283409994227985.0000000004",
+		"1703283409994227985.0000000040",
+		"1703283409994227985.0010000000",
+		"1730898575294981085.0000000000",
+		"9223372036854775807.0000000000",
+		"-9223372036854775808.0000000000",
+		"0.0000000001",
+		"0.0000001000",
+		"0.3079215103", // the inclusive upper boundary (maxLogicalClock)
+	}
+
+	for _, tc := range canonical {
+		t.Run(tc, func(t *testing.T) {
+			rev, err := HLCRevisionFromString(tc)
+			require.NoError(t, err)
+
+			// Byte-identical round trip: the stored form re-emits exactly what came in.
+			require.Equal(t, tc, rev.String(), "String() must reproduce the canonical input byte for byte")
+
+			// Re-parsing the emitted string yields the same revision (String() is stable).
+			rev2, err := HLCRevisionFromString(rev.String())
+			require.NoError(t, err)
+			require.True(t, rev.Equal(rev2), "re-parse of String() differs: %v vs %v", rev, rev2)
+		})
+	}
+}
+
+// maxLogicalClockInString is the largest logical clock a revision string can carry: the parser adds
+// logicalClockOffset to whatever it reads and keeps the sum in a uint32, so this is the value at
+// which that sum exactly fills the uint32. Larger values are now REJECTED as invalid input by
+// parseHLCRevisionString (they would otherwise overflow the stored uint32). It mirrors the
+// production maxLogicalClock bound, kept as a uint32 for the %010d formatting in hlcFromString.
+var maxLogicalClockInString = uint32(maxLogicalClock)
 
 // hlcFromString builds an HLCRevision the way a datastore does, by parsing the decimal form that
 // CockroachDB emits - the same path NewForHLC takes. Tests about ordering use this rather than
