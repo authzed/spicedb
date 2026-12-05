@@ -719,6 +719,36 @@ func TestLookupResources3OverSchemaWithCursors(t *testing.T) {
 			genResourceIds("document", 2450),
 			nil,
 		},
+		{
+			"cyclic data: group#member@user:tom",
+			cyclicGroupFolderSchema,
+			cyclicGroupFolderRels,
+			RR("group", "member"),
+			ONR("user", "tom", "..."),
+			nil,
+			[]string{"a", "b"},
+			nil,
+		},
+		{
+			"cyclic data: group#member@user:sam",
+			cyclicGroupFolderSchema,
+			cyclicGroupFolderRels,
+			RR("group", "member"),
+			ONR("user", "sam", "..."),
+			nil,
+			[]string{"s"},
+			nil,
+		},
+		{
+			"cyclic data: folder#view@user:tom",
+			cyclicGroupFolderSchema,
+			cyclicGroupFolderRels,
+			RR("folder", "view"),
+			ONR("user", "tom", "..."),
+			nil,
+			[]string{"f", "x", "y", "z"},
+			nil,
+		},
 	}
 
 	for _, tc := range testCases {
