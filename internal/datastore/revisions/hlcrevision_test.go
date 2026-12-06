@@ -10,6 +10,8 @@ import (
 
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/authzed/spicedb/pkg/datastore"
 )
@@ -323,6 +325,23 @@ func TestRejectsOutOfRangeLogicalClock(t *testing.T) {
 				require.NotContains(t, err.Error(), "BUG:")
 				require.NotContains(t, err.Error(), "goroutine")
 				require.NotContains(t, err.Error(), ".go:")
+
+				// The error MUST carry a well-typed InvalidArgument gRPC code: a bad opaque token is
+				// client input (a 400), never a SpiceDB fault (a 500). A bare fmt.Errorf would map to
+				// Unknown -> 500. Assert the code directly.
+				st, ok := status.FromError(err)
+				require.True(t, ok, "parse error must carry a gRPC status, got %T", err)
+				require.Equal(t, codes.InvalidArgument, st.Code(),
+					"malformed client revision must be InvalidArgument, got %s", st.Code())
+
+				// The cursor decode path (pkg/cursor) wraps this error with fmt.Errorf("...: %w", err)
+				// and attaches no code of its own. status.FromError unwraps %w chains, so the
+				// InvalidArgument MUST survive the wrap - otherwise a malformed cursor would 500.
+				wrapped := fmt.Errorf("error decoding zedtoken: %w", err)
+				wst, wok := status.FromError(wrapped)
+				require.True(t, wok, "wrapped parse error must still carry a gRPC status")
+				require.Equal(t, codes.InvalidArgument, wst.Code(),
+					"InvalidArgument must survive the cursor %%w wrap, got %s", wst.Code())
 			})
 		})
 	}
