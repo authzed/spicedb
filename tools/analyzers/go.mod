@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/samber/lo v1.53.0
-	golang.org/x/tools v0.52.1-0.20261106145633-d407941a339a
+	golang.org/x/tools v0.53.0
 )
 
 require (
