@@ -218,7 +218,15 @@ func QueryRelationships[R Rows, C ~map[string]any](ctx context.Context, builder 
 
 			return nil
 		}, sqlString, args...)
-		if err != nil && !stopped {
+		if err != nil {
+			if stopped {
+				// The consumer has already stopped, so the error cannot be yielded. Record it on the
+				// span so that queries failing after the client went away (e.g. on statement_timeout)
+				// remain visible to operators.
+				span.RecordError(err)
+				return
+			}
+
 			yield(tuple.Relationship{}, err)
 		}
 	}, nil
