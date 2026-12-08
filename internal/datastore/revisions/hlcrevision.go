@@ -55,17 +55,10 @@ type HLCRevision struct {
 	logicalclock uint32
 }
 
-// invalidRevisionStringErr is the error returned when a revision string cannot be parsed. Such a
-// string reaches parseHLCRevisionString ONLY from a client: a ZedToken or cursor decodes through
-// zedtoken.DecodeRevision / cursor decoding -> RevisionFromString -> here. ZedTokens and cursors are
-// FULLY opaque — clients MUST NOT build or modify them in any way whatsoever — so a value that fails
-// to parse means the client tampered with or corrupted an opaque token. That fault is the client's,
-// so the error is well-typed as InvalidArgument.
-//
-// Returning this well-typed error is a NICE-TO-HAVE for clients, NOT a security feature: opacity is
-// the client's contract to keep and nothing here protects SpiceDB. It MUST be a status error and
-// NOT a bare fmt.Errorf: the cursor decode path (pkg/cursor) wraps the result with %w and attaches
-// no gRPC code, so a bare error surfaces to the client as a 500 (Unknown) instead of a 400.
+// invalidRevisionStringErr returns the error for a revision string that fails to parse. These
+// strings arrive only from clients, so a parse failure is malformed input and maps to
+// InvalidArgument. It MUST be a status error, not a bare fmt.Errorf: the cursor path (pkg/cursor)
+// wraps the result with %w and no code, so a bare error would surface to the client as a 500.
 func invalidRevisionStringErr(revisionStr string) error {
 	return spiceerrors.WithCodeAndDetailsAsError(
 		fmt.Errorf("invalid revision string: %q", revisionStr),
@@ -94,14 +87,9 @@ func parseHLCRevisionString(revisionStr string) (datastore.Revision, error) {
 		return datastore.NoRevision, invalidRevisionStringErr(revisionStr)
 	}
 
-	// A fraction wider than the CRDB contract (logicalClockLength digits) can only come from a
-	// tampered or corrupted opaque token, so it is malformed client INPUT, not a SpiceDB bug. See
-	// invalidRevisionStringErr for why the error is InvalidArgument and a nice-to-have, not a guard.
-	//
-	// This site previously returned MustBugf. That MustBugf was INTENTIONAL — it was there to catch
-	// a SpiceDB bug that emits a malformed revision — but it mis-classified client token tampering as
-	// a SpiceDB bug: in production it captured a full stack trace (leaked to the client) and under
-	// tests it panicked. Genuine invariant violations still use MustBugf (see the safecast below).
+	// A fraction wider than the CRDB contract (logicalClockLength digits) is malformed client input,
+	// so it returns InvalidArgument. Genuine invariant violations still use MustBugf (see the
+	// safecast below).
 	if len(pieces[1]) > logicalClockLength {
 		return datastore.NoRevision, invalidRevisionStringErr(revisionStr)
 	}
@@ -112,23 +100,17 @@ func parseHLCRevisionString(revisionStr string) (datastore.Revision, error) {
 		return datastore.NoRevision, invalidRevisionStringErr(revisionStr)
 	}
 
-	// Reject logical clocks that do not fit the stored representation. The parser adds
-	// logicalClockOffset and keeps the sum in a uint32 (HLCRevision.logicalclock), so any logical
-	// clock above maxLogicalClock would overflow that uint32. Before this guard two ranges broke:
-	//   - (maxLogicalClock, MaxUint32]      wrapped silently at the offset add below and round-tripped
-	//                                        through String() to garbage, e.g.
-	//                                        "1234567890.4000000000" -> "1234567890.-294967296".
-	//   - (MaxUint32, 10^logicalClockLength) hit a MustBugf (BUG: + stack in prod, panic in tests),
-	//                                        e.g. "1234567890.5" (fixed-point fraction 5000000000).
-	// Both are malformed CLIENT input, so both now return the clean "invalid revision string" error
-	// -> InvalidArgument, with no stack trace and no panic.
+	// Reject logical clocks that do not fit the stored representation: the parser adds
+	// logicalClockOffset and keeps the sum in a uint32 (HLCRevision.logicalclock), so a logical clock
+	// above maxLogicalClock would overflow that uint32. This is malformed client input, so it returns
+	// InvalidArgument.
 	//
 	// Known limitation: the CRDB contract allows a logicalClockLength-digit fraction (up to
-	// 9999999999), which does NOT fit a uint32 even without the offset. Real CRDB logical clocks are
-	// small per-nanosecond counters that sit far inside maxLogicalClock, so no valid revision is
-	// rejected. Accepting the full range needs HLCRevision.logicalclock widened to uint64, which
-	// changes the durable sort-key width (hlcSortKeyLength) and the pinned bytes in
-	// TestHLCSortKeyEncodingIsStable — a deliberate follow-up, NOT this change.
+	// 9999999999), which does not fit a uint32 even without the offset. Real CRDB logical clocks are
+	// small per-nanosecond counters far inside maxLogicalClock, so no valid revision is rejected.
+	// Accepting the full range needs HLCRevision.logicalclock widened to uint64, which changes the
+	// durable sort-key width (hlcSortKeyLength) and the pinned bytes in TestHLCSortKeyEncodingIsStable
+	// — a deliberate follow-up, not this change.
 	if logicalclock > maxLogicalClock {
 		return datastore.NoRevision, invalidRevisionStringErr(revisionStr)
 	}
