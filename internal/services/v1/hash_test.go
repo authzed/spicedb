@@ -267,6 +267,82 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 	}
 }
 
+// TestReadRelationshipsHashIncludesResourceIDPrefix verifies that a
+// ReadRelationships cursor hash covers optional_resource_id_prefix, so reusing a
+// cursor after the prefix changes is rejected rather than silently skipping the
+// rows that sort before the old cursor position. Requests without a prefix must
+// keep hashing exactly as they did before the prefix was hashed, so cursors
+// already handed out for them stay valid.
+func TestReadRelationshipsHashIncludesResourceIDPrefix(t *testing.T) {
+	require := require.New(t)
+
+	hashForPrefix := func(prefix string) string {
+		hash, err := computeReadRelationshipsRequestHash(&v1.ReadRelationshipsRequest{
+			RelationshipFilter: &v1.RelationshipFilter{
+				ResourceType:             "org",
+				OptionalResourceIdPrefix: prefix,
+			},
+			OptionalLimit: 5,
+		})
+		require.NoError(err)
+		return hash
+	}
+
+	noPrefixHash := hashForPrefix("")
+	require.Equal("ba54dbaa96caee24", noPrefixHash, "a prefix-free request must hash as it did before the prefix was hashed")
+
+	org1Hash := hashForPrefix("org1")
+	org2Hash := hashForPrefix("org2")
+
+	require.NotEqual(noPrefixHash, org1Hash, "adding a prefix must change the hash")
+	require.NotEqual(noPrefixHash, org2Hash, "adding a prefix must change the hash")
+	require.NotEqual(org1Hash, org2Hash, "changing the prefix must change the hash")
+}
+
+// TestReadRelationshipsCursorRejectsChangedResourceIDPrefix verifies that a cursor
+// minted for one optional_resource_id_prefix does not decode once that prefix is
+// changed, added or removed.
+func TestReadRelationshipsCursorRejectsChangedResourceIDPrefix(t *testing.T) {
+	require := require.New(t)
+
+	hashForPrefix := func(prefix string) string {
+		hash, err := computeReadRelationshipsRequestHash(&v1.ReadRelationshipsRequest{
+			RelationshipFilter: &v1.RelationshipFilter{
+				ResourceType:             "org",
+				OptionalResourceIdPrefix: prefix,
+			},
+			OptionalLimit: 5,
+		})
+		require.NoError(err)
+		return hash
+	}
+
+	org2Hash := hashForPrefix("org2")
+	org1Hash := hashForPrefix("org1")
+	noPrefixHash := hashForPrefix("")
+
+	dispatchCursor := &dispatchv1.Cursor{DispatchVersion: 1, Sections: []string{"org:org2#member@user:alice"}}
+	rev := revisions.NewForTransactionID(1)
+
+	org2Cursor, err := cursor.EncodeFromDispatchCursor(dispatchCursor, org2Hash, rev, datalayer.NoSchemaHashInTransaction, nil)
+	require.NoError(err)
+
+	_, _, err = cursor.DecodeToDispatchCursor(org2Cursor, org2Hash)
+	require.NoError(err, "a cursor must decode under the prefix it was minted for")
+
+	_, _, err = cursor.DecodeToDispatchCursor(org2Cursor, org1Hash)
+	require.Error(err, "a cursor must be rejected when the prefix changes")
+
+	_, _, err = cursor.DecodeToDispatchCursor(org2Cursor, noPrefixHash)
+	require.Error(err, "a cursor must be rejected when the prefix is removed")
+
+	noPrefixCursor, err := cursor.EncodeFromDispatchCursor(dispatchCursor, noPrefixHash, rev, datalayer.NoSchemaHashInTransaction, nil)
+	require.NoError(err)
+
+	_, _, err = cursor.DecodeToDispatchCursor(noPrefixCursor, org2Hash)
+	require.Error(err, "a cursor must be rejected when a prefix is added")
+}
+
 func TestLRHashStability(t *testing.T) {
 	tcs := []struct {
 		name         string
