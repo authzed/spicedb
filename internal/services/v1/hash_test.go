@@ -193,6 +193,66 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 			},
 			"7e7fdc450bf08327",
 		},
+		{
+			"resource id and subject relation without resource relation",
+			&v1.ReadRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType:       "org",
+					OptionalResourceId: "acme",
+					OptionalSubjectFilter: &v1.SubjectFilter{
+						SubjectType: "role",
+						OptionalRelation: &v1.SubjectFilter_RelationFilter{
+							Relation: "member",
+						},
+					},
+				},
+			},
+			"1b0455728cd81b91",
+		},
+		{
+			"resource id and ellipsis subject relation without resource relation",
+			&v1.ReadRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType:       "org",
+					OptionalResourceId: "acme",
+					OptionalSubjectFilter: &v1.SubjectFilter{
+						SubjectType:      "role",
+						OptionalRelation: &v1.SubjectFilter_RelationFilter{},
+					},
+				},
+			},
+			"98dfdb637fb29aad",
+		},
+		{
+			"resource id and subject type without resource relation",
+			&v1.ReadRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType:       "org",
+					OptionalResourceId: "acme",
+					OptionalSubjectFilter: &v1.SubjectFilter{
+						SubjectType: "role",
+					},
+				},
+			},
+			"6c0048e73c254e0a",
+		},
+		{
+			"resource id and subject id with subject relation without resource relation",
+			&v1.ReadRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType:       "org",
+					OptionalResourceId: "acme",
+					OptionalSubjectFilter: &v1.SubjectFilter{
+						SubjectType:       "role",
+						OptionalSubjectId: "admin",
+						OptionalRelation: &v1.SubjectFilter_RelationFilter{
+							Relation: "member",
+						},
+					},
+				},
+			},
+			"d5c22be8218c9ca2",
+		},
 	}
 
 	for _, tc := range tcs {
