@@ -18,6 +18,7 @@ import (
 	"go.uber.org/goleak"
 	"go.uber.org/mock/gomock"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/balancer"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -32,6 +33,7 @@ import (
 	"github.com/authzed/spicedb/internal/logging"
 	"github.com/authzed/spicedb/internal/middleware/memoryprotection"
 	v1svc "github.com/authzed/spicedb/internal/services/v1"
+	"github.com/authzed/spicedb/internal/testfixtures"
 	"github.com/authzed/spicedb/pkg/cmd/datastore"
 	"github.com/authzed/spicedb/pkg/cmd/util"
 	dsmocks "github.com/authzed/spicedb/pkg/datastore/mocks"
@@ -78,6 +80,73 @@ func TestServerGracefulTermination(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	cancel()
 	<-ch
+}
+
+func TestDispatchPresharedKeyRotation(t *testing.T) {
+	balancer.Register(ConsistentHashringBuilder)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, time.Second, 10*time.Second)
+	require.NoError(t, err)
+	ds, _ = testfixtures.DatastoreFromSchemaAndTestRelationships(t, ds, `
+		definition user {}
+		definition group {
+			relation member: user
+		}
+		definition document {
+			relation viewer: group#member
+			permission view = viewer
+		}
+	`, []tuple.Relationship{
+		tuple.MustParse("group:readers#member@user:alice"),
+		tuple.MustParse("document:report#viewer@group:readers#member"),
+	})
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := listener.Addr().String()
+	require.NoError(t, listener.Close())
+
+	start := func(options ...ConfigOption) RunnableServer {
+		t.Helper()
+		defaults := []ConfigOption{
+			WithDatastore(ds),
+			WithGRPCServer(util.GRPCServerConfig{Network: util.BufferedNetwork, Enabled: true}),
+			WithHTTPGateway(util.HTTPServerConfig{HTTPEnabled: false}),
+			WithMetricsAPI(util.HTTPServerConfig{HTTPEnabled: false}),
+			WithSilentlyDisableTelemetry(true),
+			WithEnableMemoryProtectionMiddleware(false),
+		}
+		srv, err := NewConfigWithOptionsAndDefaults(append(defaults, options...)...).Complete(ctx)
+		require.NoError(t, err)
+		runCtx, stop := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- srv.Run(runCtx) }()
+		t.Cleanup(func() {
+			stop()
+			require.NoError(t, <-done)
+		})
+		return srv
+	}
+
+	start(WithPresharedSecureKey("old"), WithDispatchServer(util.GRPCServerConfig{
+		Network: "tcp", Address: addr, Enabled: true,
+	}))
+	sender := start(SetPresharedSecureKey([]string{"new", "old"}), WithDispatchUpstreamAddr(addr))
+
+	conn, err := sender.NewClient(grpcutil.WithInsecureBearerToken("new"))
+	require.NoError(t, err)
+	defer conn.Close()
+
+	resp, err := v1.NewPermissionsServiceClient(conn).CheckPermission(ctx, &v1.CheckPermissionRequest{
+		Consistency: &v1.Consistency{Requirement: &v1.Consistency_FullyConsistent{FullyConsistent: true}},
+		Resource:    &v1.ObjectReference{ObjectType: "document", ObjectId: "report"},
+		Permission:  "view",
+		Subject:     &v1.SubjectReference{Object: &v1.ObjectReference{ObjectType: "user", ObjectId: "alice"}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, v1.CheckPermissionResponse_PERMISSIONSHIP_HAS_PERMISSION, resp.GetPermissionship())
 }
 
 func TestServerDefaultOptions(t *testing.T) {
