@@ -47,6 +47,29 @@ func TestPresharedKeys(t *testing.T) {
 	}
 }
 
+func TestDispatchPresharedKeys(t *testing.T) {
+	keys := []string{"old"}
+	dispatchAuth := MustRequireDispatchPresharedKey(keys)
+	apiAuth := MustRequirePresharedKey(keys)
+
+	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(
+		"authorization", "Bearer new",
+		"authorization", "Bearer old",
+	))
+	_, err := dispatchAuth(ctx)
+	require.NoError(t, err)
+	_, err = apiAuth(ctx)
+	grpcutil.RequireStatus(t, codes.PermissionDenied, err)
+
+	ctx = metadata.NewIncomingContext(t.Context(), metadata.Pairs(
+		"authorization", "Bearer new",
+		"authorization", "Basic old",
+		"authorization", "Bearer unknown",
+	))
+	_, err = dispatchAuth(ctx)
+	grpcutil.RequireStatus(t, codes.PermissionDenied, err)
+}
+
 func TestMustRequirePresharedKeyPanics(t *testing.T) {
 	t.Run("panics with empty slice", func(t *testing.T) {
 		require.Panics(t, func() {

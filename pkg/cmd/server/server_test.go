@@ -139,7 +139,8 @@ func TestDispatchPresharedKeyRotation(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 
-	resp, err := v1.NewPermissionsServiceClient(conn).CheckPermission(ctx, &v1.CheckPermissionRequest{
+	client := v1.NewPermissionsServiceClient(conn)
+	resp, err := client.CheckPermission(ctx, &v1.CheckPermissionRequest{
 		Consistency: &v1.Consistency{Requirement: &v1.Consistency_FullyConsistent{FullyConsistent: true}},
 		Resource:    &v1.ObjectReference{ObjectType: "document", ObjectId: "report"},
 		Permission:  "view",
@@ -147,6 +148,17 @@ func TestDispatchPresharedKeyRotation(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, v1.CheckPermissionResponse_PERMISSIONSHIP_HAS_PERMISSION, resp.GetPermissionship())
+
+	stream, err := client.LookupSubjects(ctx, &v1.LookupSubjectsRequest{
+		Consistency:       &v1.Consistency{Requirement: &v1.Consistency_FullyConsistent{FullyConsistent: true}},
+		Resource:          &v1.ObjectReference{ObjectType: "document", ObjectId: "report"},
+		Permission:        "view",
+		SubjectObjectType: "user",
+	})
+	require.NoError(t, err)
+	subject, err := stream.Recv()
+	require.NoError(t, err)
+	require.Equal(t, "alice", subject.GetSubject().GetSubjectObjectId())
 }
 
 func TestServerDefaultOptions(t *testing.T) {
@@ -901,30 +913,34 @@ func TestDebugMapRedactsURI(t *testing.T) {
 	require.NotContains(t, out, "postgresql://root@localhost:26257/defaultdb")
 }
 
-func TestHandleGRPCAuthn(t *testing.T) {
+func TestGRPCAuthFunc(t *testing.T) {
 	t.Run("empty configuration errors", func(t *testing.T) {
-		require.ErrorContains(t, (&Config{}).handleGrpcAuthn(t.Context()), "a preshared key must be provided")
+		_, err := (&Config{}).grpcAuthFunc(t.Context())
+		require.ErrorContains(t, err, "a preshared key must be provided")
 	})
 	t.Run("preshared key list with empty key errors", func(t *testing.T) {
-		require.ErrorContains(t, (&Config{PresharedSecureKey: []string{"foo", ""}}).handleGrpcAuthn(t.Context()), "is empty")
+		_, err := (&Config{PresharedSecureKey: []string{"foo", ""}}).grpcAuthFunc(t.Context())
+		require.ErrorContains(t, err, "is empty")
 	})
 	t.Run("if auth fn is provided it is used", func(t *testing.T) {
 		authFn := func(ctx context.Context) (context.Context, error) {
 			return ctx, nil
 		}
 		config := &Config{GRPCAuthFunc: authFn}
-		require.NoError(t, config.handleGrpcAuthn(t.Context()))
+		authFunc, err := config.grpcAuthFunc(t.Context())
+		require.NoError(t, err)
 		// Assert that the function objects are the same. this hackaround is necessary
 		// because of the way that golang treats function values.
 		require.Equal(t,
 			reflect.ValueOf(authFn).Pointer(),
-			reflect.ValueOf(config.GRPCAuthFunc).Pointer(),
+			reflect.ValueOf(authFunc).Pointer(),
 		)
 	})
 	t.Run("if auth fn is not provided, one is created", func(t *testing.T) {
 		config := &Config{PresharedSecureKey: []string{"foo"}}
-		require.NoError(t, config.handleGrpcAuthn(t.Context()))
-		require.NotNil(t, config.GRPCAuthFunc)
+		authFunc, err := config.grpcAuthFunc(t.Context())
+		require.NoError(t, err)
+		require.NotNil(t, authFunc)
 	})
 }
 
