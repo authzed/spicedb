@@ -172,19 +172,10 @@ func (pgd *pgDatastore) Watch(
 					}
 				}
 
-				// In order to make progress, we need to ensure that any seen transactions here are
-				// marked as done in the revision given back to Postgres on the next iteration. We pick
-				// the *last* transaction to start, as it should encompass all completed transactions
-				// except those running concurrently, which is handled by calling markComplete on the other
-				// transactions.
-				currentTxn = newTxns[len(newTxns)-1]
-				for _, newTx := range newTxns {
-					currentTxn = postgresRevision{
-						snapshot:                      currentTxn.snapshot.markComplete(newTx.optionalTxID.Uint64),
-						optionalTxID:                  currentTxn.optionalTxID,
-						optionalInexactNanosTimestamp: currentTxn.optionalInexactNanosTimestamp,
-					}
-				}
+				// Mark every seen transaction complete in the revision used for the next
+				// iteration. Start from the last revision in commit-timestamp order;
+				// markComplete covers transactions that were still running in its snapshot.
+				currentTxn = mergeWatchRevisions(newTxns)
 
 				// If checkpoints were requested, output a checkpoint. While the Postgres datastore does not
 				// move revisions forward outside of changes, these could be necessary if the caller is
@@ -210,6 +201,24 @@ func (pgd *pgDatastore) Watch(
 	}()
 
 	return updates, errs
+}
+
+func mergeWatchRevisions(newTxns []postgresRevision) postgresRevision {
+	currentTxn := newTxns[len(newTxns)-1]
+	for _, newTx := range newTxns {
+		currentTxn = postgresRevision{
+			snapshot:                      currentTxn.snapshot.markComplete(newTx.optionalTxID.Uint64),
+			optionalTxID:                  currentTxn.optionalTxID,
+			optionalInexactNanosTimestamp: currentTxn.optionalInexactNanosTimestamp,
+		}
+	}
+	// A checkpoint made from multiple transactions has no single commit record
+	// that proves the whole snapshot is present on a standby. Use the inline
+	// replica guard for reads at this revision.
+	if len(newTxns) > 1 {
+		currentTxn.optionalTxID = xid8{}
+	}
+	return currentTxn
 }
 
 func (pgd *pgDatastore) getNewRevisions(ctx context.Context, afterTX postgresRevision) ([]postgresRevision, error) {
