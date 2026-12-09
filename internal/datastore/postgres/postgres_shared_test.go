@@ -215,7 +215,8 @@ func testPostgresDatastore(t *testing.T, config postgresTestConfig) {
 				GCInterval(disableBackgroundGC),
 				WatchBufferLength(50),
 				MigrationPhase(config.migrationPhase),
-				// A heartbeat starts after the long transaction commits and ends the loop.
+				// No heartbeat: one that starts after the long transaction commits would end the
+				// repeated deliveries before the test sees them.
 				WithRevisionHeartbeat(false),
 			))
 
@@ -1421,8 +1422,8 @@ func ConcurrentRevisionWatchTest(t *testing.T, ds datastore.Datastore) {
 	}, 2*time.Second, 5*time.Millisecond)
 }
 
-// LongTransactionWatchTest checks that Watch delivers each transaction once when a shorter
-// transaction starts after a longer one, commits first, and is delivered before the longer one
+// LongTransactionWatchTest checks that Watch delivers each transaction once when a short
+// transaction starts after a long one, commits first, and is delivered before the long one
 // commits.
 func LongTransactionWatchTest(t *testing.T, ds datastore.Datastore) {
 	require := require.New(t)
@@ -1463,7 +1464,7 @@ func LongTransactionWatchTest(t *testing.T, ds datastore.Datastore) {
 	}, options.WithDisableRetries(true))
 	require.NoError(err)
 
-	// Count deliveries per resource until the watch has been quiet for a while.
+	// Count deliveries per resource until no change arrives for one second.
 	delivered := map[string]int{}
 	for {
 		select {
