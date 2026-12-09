@@ -172,24 +172,10 @@ func (pgd *pgDatastore) Watch(
 					}
 				}
 
-				// The next poll starts from a snapshot that sees every transaction delivered so far.
-				// It combines:
-				// - the current snapshot. The snapshot of a transaction read in this poll may not
-				//   see a shorter transaction that started after it and was delivered by an
-				//   earlier poll: restarting from it would deliver that transaction again.
-				// - the snapshot of each transaction read in this poll, which sees that
-				//   transaction as complete. It sees only transactions that committed before that
-				//   transaction started, and this poll or an earlier one delivered them.
-				lastTxn := newTxns[len(newTxns)-1]
-				seen := currentTxn.snapshot
-				for _, newTx := range newTxns {
-					seen = seen.markCompleteFrom(newTx.snapshot)
-				}
-				currentTxn = postgresRevision{
-					snapshot:                      seen,
-					optionalTxID:                  lastTxn.optionalTxID,
-					optionalInexactNanosTimestamp: lastTxn.optionalInexactNanosTimestamp,
-				}
+				// Mark every seen transaction complete in the revision used for the next
+				// iteration. Start from the last revision in commit-timestamp order;
+				// markComplete covers transactions that were still running in its snapshot.
+				currentTxn = mergeWatchRevisions(newTxns)
 
 				// If checkpoints were requested, output a checkpoint. While the Postgres datastore does not
 				// move revisions forward outside of changes, these could be necessary if the caller is
@@ -215,6 +201,24 @@ func (pgd *pgDatastore) Watch(
 	}()
 
 	return updates, errs
+}
+
+func mergeWatchRevisions(newTxns []postgresRevision) postgresRevision {
+	currentTxn := newTxns[len(newTxns)-1]
+	for _, newTx := range newTxns {
+		currentTxn = postgresRevision{
+			snapshot:                      currentTxn.snapshot.markComplete(newTx.optionalTxID.Uint64),
+			optionalTxID:                  currentTxn.optionalTxID,
+			optionalInexactNanosTimestamp: currentTxn.optionalInexactNanosTimestamp,
+		}
+	}
+	// A checkpoint made from multiple transactions has no single commit record
+	// that proves the whole snapshot is present on a standby. Use the inline
+	// replica guard for reads at this revision.
+	if len(newTxns) > 1 {
+		currentTxn.optionalTxID = xid8{}
+	}
+	return currentTxn
 }
 
 func (pgd *pgDatastore) getNewRevisions(ctx context.Context, afterTX postgresRevision) ([]postgresRevision, error) {
