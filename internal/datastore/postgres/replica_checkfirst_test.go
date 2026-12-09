@@ -188,6 +188,67 @@ func runCheckFirstGuardedSelect(ctx context.Context, conn *pgx.Conn, rev postgre
 	return found, err
 }
 
+func TestMergedWatchCheckpointRejectsStandbyMissingAnEarlierXid(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	cluster := runPGReplicaCluster(t)
+
+	primary, err := pgx.Connect(ctx, cluster.primaryURI)
+	require.NoError(t, err)
+	defer primary.Close(ctx)
+	_, err = primary.Exec(ctx, `CREATE TABLE nsdemo (name text NOT NULL, created_xid xid8 NOT NULL)`)
+	require.NoError(t, err)
+	cluster.waitForReplicaCaughtUp(ctx, t)
+
+	lateConn, err := pgx.Connect(ctx, cluster.primaryURI)
+	require.NoError(t, err)
+	defer lateConn.Close(ctx)
+	lateTx, err := lateConn.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = lateTx.Rollback(ctx) }()
+	var lateXidText, lateSnapshotText string
+	require.NoError(t, lateTx.QueryRow(ctx,
+		`INSERT INTO nsdemo (name, created_xid) VALUES ('late', pg_current_xact_id()) RETURNING created_xid::text, pg_current_snapshot()::text`,
+	).Scan(&lateXidText, &lateSnapshotText))
+
+	earlyConn, err := pgx.Connect(ctx, cluster.primaryURI)
+	require.NoError(t, err)
+	defer earlyConn.Close(ctx)
+	earlyTx, err := earlyConn.Begin(ctx)
+	require.NoError(t, err)
+	var earlyXidText, earlySnapshotText string
+	require.NoError(t, earlyTx.QueryRow(ctx,
+		`INSERT INTO nsdemo (name, created_xid) VALUES ('early', pg_current_xact_id()) RETURNING created_xid::text, pg_current_snapshot()::text`,
+	).Scan(&earlyXidText, &earlySnapshotText))
+	require.NoError(t, earlyTx.Commit(ctx))
+	cluster.waitForReplicaCaughtUp(ctx, t)
+	cluster.pauseReplica(ctx, t)
+	require.NoError(t, lateTx.Commit(ctx))
+
+	lateXid := mustUint64(t, lateXidText)
+	earlyXid := mustUint64(t, earlyXidText)
+	require.Less(t, lateXid, earlyXid)
+	// This is the order watch uses when the two commit timestamps tie: xid
+	// breaks the tie, so the retained xid belongs to the earlier commit.
+	checkpoint := mergeWatchRevisions([]postgresRevision{
+		{snapshot: snapshotFromText(ctx, t, primary, lateSnapshotText).markComplete(lateXid), optionalTxID: NewXid8(lateXid)},
+		{snapshot: snapshotFromText(ctx, t, primary, earlySnapshotText).markComplete(earlyXid), optionalTxID: NewXid8(earlyXid)},
+	})
+
+	replica, err := pgx.Connect(ctx, cluster.replicaURI)
+	require.NoError(t, err)
+	defer replica.Close(ctx)
+	selectLate := fmt.Sprintf(`SELECT name FROM nsdemo WHERE name = 'late' AND pg_visible_in_snapshot(created_xid, '%s'::pg_snapshot)`, checkpoint.snapshot)
+	found, err := runCheckFirstGuardedSelect(ctx, replica, checkpoint, selectLate)
+	require.ErrorAs(t, err, &common.RevisionUnavailableError{}, "replica has not replayed xid %d; got rows %v", lateXid, found)
+
+	cluster.resumeReplica(ctx, t)
+	cluster.waitForReplicaCaughtUp(ctx, t)
+	found, err = runCheckFirstGuardedSelect(ctx, replica, checkpoint, selectLate)
+	require.NoError(t, err)
+	require.Equal(t, []string{"late"}, found)
+}
+
 // connectReplicaLikeDatastore connects to the replica the way the datastore
 // configures its read pool: pgx's exec query mode unless the URI overrides it.
 func connectReplicaLikeDatastore(ctx context.Context, tb testing.TB, uri string) *pgx.Conn {
