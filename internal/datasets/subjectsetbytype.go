@@ -81,7 +81,7 @@ func (s *SubjectByTypeSet) Map(mapper func(rr *core.RelationReference) (*core.Re
 			}
 			mapped.byType[key] = cloned
 		} else {
-			mapped.byType[key] = subjectset
+			mapped.byType[key] = subjectset.Clone()
 		}
 	}
 	return mapped, nil
