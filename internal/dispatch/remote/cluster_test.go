@@ -42,6 +42,9 @@ type fakeDispatchSvc struct {
 	errorOnLS     error
 	errorOnCheck  error
 
+	// omitMetadata makes the streaming dispatches send responses without metadata.
+	omitMetadata bool
+
 	// calls counts the dispatches this service received.
 	calls atomic.Uint32
 }
@@ -105,14 +108,19 @@ func (fds *fakeDispatchSvc) DispatchLookupSubjects(req *v1.DispatchLookupSubject
 					},
 				},
 			},
-			Metadata: &v1.ResponseMeta{
-				DispatchCount: fds.dispatchCount,
-			},
+			Metadata: fds.streamedMetadata(),
 		}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (fds *fakeDispatchSvc) streamedMetadata() *v1.ResponseMeta {
+	if fds.omitMetadata {
+		return nil
+	}
+	return &v1.ResponseMeta{DispatchCount: fds.dispatchCount}
 }
 
 func (fds *fakeDispatchSvc) DispatchLookupResources2(_ *v1.DispatchLookupResources2Request, srv v1.DispatchService_DispatchLookupResources2Server) error {
@@ -129,9 +137,7 @@ func (fds *fakeDispatchSvc) DispatchLookupResources2(_ *v1.DispatchLookupResourc
 		time.Sleep(fds.sleepTime)
 		if err := srv.Send(&v1.DispatchLookupResources2Response{
 			Resource: &v1.PossibleResource{ResourceId: fmt.Sprintf("%d", i)},
-			Metadata: &v1.ResponseMeta{
-				DispatchCount: fds.dispatchCount,
-			},
+			Metadata: fds.streamedMetadata(),
 			AfterResponseCursor: &v1.Cursor{
 				Sections:        nil,
 				DispatchVersion: 1,
@@ -1369,4 +1375,70 @@ func TestReadyStateConnecting(t *testing.T) {
 	t.Cleanup(func() { dispatcher.Close() })
 	require.NoError(t, err)
 	require.True(t, dispatcher.ReadyState().IsReady, "expected dispatcher to be ready but was not")
+}
+
+// TestStreamedResponsesWithoutMetadata checks that, in tests, a streamed response a peer sends
+// without metadata fails the dispatch, both from the primary alone and from a race with a
+// secondary.
+func TestStreamedResponsesWithoutMetadata(t *testing.T) {
+	const results = 3
+
+	newDispatcher := func(t *testing.T, exprKey string, withSecondary bool) *clusterDispatcher {
+		t.Helper()
+		conn := connectionForDispatching(t, &fakeDispatchSvc{resultCount: results, sleepTime: 1 * time.Millisecond, omitMetadata: true})
+		config := ClusterDispatcherConfig{
+			KeyHandler:             &keys.DirectKeyHandler{},
+			DispatchOverallTimeout: 30 * time.Second,
+		}
+		if withSecondary {
+			secondaryConn := connectionForDispatching(t, &fakeDispatchSvc{resultCount: results, omitMetadata: true})
+			parsed, err := ParseDispatchExpression(exprKey, "['secondary']")
+			require.NoError(t, err)
+			config.SecondaryDispatch = map[string]SecondaryDispatch{
+				"secondary": {Name: "secondary", Client: v1.NewDispatchServiceClient(secondaryConn), MaximumPrimaryHedgingDelay: 5 * time.Millisecond},
+			}
+			config.SecondaryDispatchExprs = map[string]*DispatchExpr{exprKey: parsed}
+		}
+
+		dispatcher, err := NewClusterDispatcher(v1.NewDispatchServiceClient(conn), conn, config)
+		require.NoError(t, err)
+		return dispatcher.(*clusterDispatcher)
+	}
+
+	resolverMeta := func() *v1.ResolverMeta {
+		return &v1.ResolverMeta{
+			DepthRemaining: 50,
+			SchemaHash:     []byte(datalayer.NoSchemaHashForTesting),
+		}
+	}
+	rr := &corev1.RelationReference{Namespace: "somenamespace", Relation: "somerelation"}
+
+	for _, withSecondary := range []bool{false, true} {
+		t.Run(fmt.Sprintf("lookup resources, secondary=%v", withSecondary), func(t *testing.T) {
+			dispatcher := newDispatcher(t, "lookupresources", withSecondary)
+			stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupResources2Response](t.Context())
+			err := dispatcher.DispatchLookupResources2(&v1.DispatchLookupResources2Request{
+				ResourceRelation: rr,
+				SubjectRelation:  rr,
+				SubjectIds:       []string{"foo"},
+				TerminalSubject:  &corev1.ObjectAndRelation{Namespace: "foo", ObjectId: "bar", Relation: "..."},
+				Metadata:         resolverMeta(),
+			}, stream)
+			require.ErrorContains(t, err, "without metadata")
+			require.Empty(t, stream.Results())
+		})
+
+		t.Run(fmt.Sprintf("lookup subjects, secondary=%v", withSecondary), func(t *testing.T) {
+			dispatcher := newDispatcher(t, "lookupsubjects", withSecondary)
+			stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupSubjectsResponse](t.Context())
+			err := dispatcher.DispatchLookupSubjects(&v1.DispatchLookupSubjectsRequest{
+				ResourceRelation: rr,
+				SubjectRelation:  rr,
+				ResourceIds:      []string{"foo"},
+				Metadata:         resolverMeta(),
+			}, stream)
+			require.ErrorContains(t, err, "without metadata")
+			require.Empty(t, stream.Results())
+		})
+	}
 }

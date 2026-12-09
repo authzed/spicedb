@@ -456,6 +456,35 @@ func adjustMetadataForDispatch(metadata *v1.ResponseMeta) error {
 	return nil
 }
 
+// checkStreamedMetadata reports whether streamed responses from peers are checked for metadata.
+// The check runs only in tests, so that a test catches a peer that sends a response without
+// metadata, while production does not pay for it.
+var checkStreamedMetadata = spiceerrors.IsInTests()
+
+// metadataCheckingReceiver fails a streamed dispatch when a peer sends a response without
+// metadata. The dispatchers wrapping this one, such as the caching dispatcher, and the
+// services that sum the dispatch counts all expect every streamed response to carry metadata.
+type metadataCheckingReceiver[R responseMessage] struct {
+	recv receiver[R]
+}
+
+// withMetadataCheck wraps recv in a metadataCheckingReceiver when running in tests.
+func withMetadataCheck[R responseMessage](recv receiver[R]) receiver[R] {
+	if !checkStreamedMetadata {
+		return recv
+	}
+	return metadataCheckingReceiver[R]{recv: recv}
+}
+
+func (r metadataCheckingReceiver[R]) Recv() (R, error) {
+	result, err := r.recv.Recv()
+	if err == nil && result.GetMetadata() == nil {
+		var zero R
+		return zero, fmt.Errorf("BUG: received a streamed %s without metadata", result.ProtoReflect().Descriptor().FullName())
+	}
+	return result, err
+}
+
 func (cr *clusterDispatcher) DispatchExpand(ctx context.Context, req *v1.DispatchExpandRequest) (*v1.DispatchExpandResponse, error) {
 	if err := dispatch.CheckDepth(ctx, req); err != nil {
 		return &v1.DispatchExpandResponse{Metadata: emptyMetadata}, err
@@ -498,7 +527,11 @@ func (cr *clusterDispatcher) DispatchLookupResources2(
 
 	return dispatchStreamingRequest(ctx, cr, "lookupresources", req, stream,
 		func(ctx context.Context, client ClusterClient) (receiver[*v1.DispatchLookupResources2Response], error) {
-			return client.DispatchLookupResources2(ctx, req)
+			recv, err := client.DispatchLookupResources2(ctx, req)
+			if err != nil {
+				return nil, err
+			}
+			return withMetadataCheck[*v1.DispatchLookupResources2Response](recv), nil
 		})
 }
 
@@ -542,7 +575,11 @@ func (cr *clusterDispatcher) DispatchLookupSubjects(
 
 	return dispatchStreamingRequest(ctx, cr, "lookupsubjects", req, stream,
 		func(ctx context.Context, client ClusterClient) (receiver[*v1.DispatchLookupSubjectsResponse], error) {
-			return client.DispatchLookupSubjects(ctx, req)
+			recv, err := client.DispatchLookupSubjects(ctx, req)
+			if err != nil {
+				return nil, err
+			}
+			return withMetadataCheck[*v1.DispatchLookupSubjectsResponse](recv), nil
 		})
 }
 
