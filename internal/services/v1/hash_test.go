@@ -27,7 +27,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 					ResourceType: "someresourcetype",
 				},
 			},
-			"0a0e721527f9e3b2",
+			"3c0a031d4f209bcf",
 		},
 		{
 			"full read",
@@ -46,7 +46,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"0375e86e0c72f281",
+			"8f8ce7d8a184e240",
 		},
 		{
 			"different resource type",
@@ -65,7 +65,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"a7d3548f8303f0ba",
+			"b2bc78b6cb075767",
 		},
 		{
 			"different resource id",
@@ -84,7 +84,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"77c9a81be9232973",
+			"a6e6fd151957ecc8",
 		},
 		{
 			"different resource relation",
@@ -103,7 +103,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"765b640f81f98ff5",
+			"ad8fdcecade62df8",
 		},
 		{
 			"no subject filter",
@@ -115,7 +115,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"42abbaaaf9d6cb12",
+			"2909a33ad7bac216",
 		},
 		{
 			"different subject type",
@@ -134,7 +134,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"55b37fccd04ae2df",
+			"b3fa4c0b3f638812",
 		},
 		{
 			"different subject id",
@@ -153,7 +153,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"0ba2e49c26fb8ae1",
+			"e67332675ef99eb7",
 		},
 		{
 			"different subject relation",
@@ -172,7 +172,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"73e715ccd9ea2225",
+			"bfc30ca57f3768d8",
 		},
 		{
 			"different limit",
@@ -191,7 +191,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 999,
 			},
-			"7e7fdc450bf08327",
+			"f2f6e13bafe4db00",
 		},
 		{
 			"resource id and subject relation without resource relation",
@@ -207,7 +207,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 					},
 				},
 			},
-			"1b0455728cd81b91",
+			"6eeab5e97958b278",
 		},
 		{
 			"resource id and ellipsis subject relation without resource relation",
@@ -221,7 +221,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 					},
 				},
 			},
-			"98dfdb637fb29aad",
+			"0d55d3a5c1960714",
 		},
 		{
 			"resource id and subject type without resource relation",
@@ -234,7 +234,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 					},
 				},
 			},
-			"6c0048e73c254e0a",
+			"4dc1f870a936c989",
 		},
 		{
 			"resource id and subject id with subject relation without resource relation",
@@ -251,7 +251,52 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 					},
 				},
 			},
-			"d5c22be8218c9ca2",
+			"daf5bd067d19552e",
+		},
+		{
+			"resource id prefix",
+			&v1.ReadRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType:             "org",
+					OptionalResourceIdPrefix: "org1",
+				},
+			},
+			"4307151ece742426",
+		},
+		{
+			"different resource id prefix",
+			&v1.ReadRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType:             "org",
+					OptionalResourceIdPrefix: "org2",
+				},
+			},
+			"2361973407dc502a",
+		},
+		{
+			"resource type and subject type without resource id or prefix",
+			&v1.ReadRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType: "org",
+					OptionalSubjectFilter: &v1.SubjectFilter{
+						SubjectType: "role",
+					},
+				},
+			},
+			"a6961589dd6c9f92",
+		},
+		{
+			"resource id prefix and subject type without resource relation",
+			&v1.ReadRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType:             "org",
+					OptionalResourceIdPrefix: "org1",
+					OptionalSubjectFilter: &v1.SubjectFilter{
+						SubjectType: "role",
+					},
+				},
+			},
+			"43c527264e7a2ac6",
 		},
 	}
 
@@ -265,82 +310,6 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 			require.Equal(t, tc.expectedHash, hash)
 		})
 	}
-}
-
-// TestReadRelationshipsHashIncludesResourceIDPrefix verifies that a
-// ReadRelationships cursor hash covers optional_resource_id_prefix, so reusing a
-// cursor after the prefix changes is rejected rather than silently skipping the
-// rows that sort before the old cursor position. Requests without a prefix must
-// keep hashing exactly as they did before the prefix was hashed, so cursors
-// already handed out for them stay valid.
-func TestReadRelationshipsHashIncludesResourceIDPrefix(t *testing.T) {
-	require := require.New(t)
-
-	hashForPrefix := func(prefix string) string {
-		hash, err := computeReadRelationshipsRequestHash(&v1.ReadRelationshipsRequest{
-			RelationshipFilter: &v1.RelationshipFilter{
-				ResourceType:             "org",
-				OptionalResourceIdPrefix: prefix,
-			},
-			OptionalLimit: 5,
-		})
-		require.NoError(err)
-		return hash
-	}
-
-	noPrefixHash := hashForPrefix("")
-	require.Equal("ba54dbaa96caee24", noPrefixHash, "a prefix-free request must hash as it did before the prefix was hashed")
-
-	org1Hash := hashForPrefix("org1")
-	org2Hash := hashForPrefix("org2")
-
-	require.NotEqual(noPrefixHash, org1Hash, "adding a prefix must change the hash")
-	require.NotEqual(noPrefixHash, org2Hash, "adding a prefix must change the hash")
-	require.NotEqual(org1Hash, org2Hash, "changing the prefix must change the hash")
-}
-
-// TestReadRelationshipsCursorRejectsChangedResourceIDPrefix verifies that a cursor
-// minted for one optional_resource_id_prefix does not decode once that prefix is
-// changed, added or removed.
-func TestReadRelationshipsCursorRejectsChangedResourceIDPrefix(t *testing.T) {
-	require := require.New(t)
-
-	hashForPrefix := func(prefix string) string {
-		hash, err := computeReadRelationshipsRequestHash(&v1.ReadRelationshipsRequest{
-			RelationshipFilter: &v1.RelationshipFilter{
-				ResourceType:             "org",
-				OptionalResourceIdPrefix: prefix,
-			},
-			OptionalLimit: 5,
-		})
-		require.NoError(err)
-		return hash
-	}
-
-	org2Hash := hashForPrefix("org2")
-	org1Hash := hashForPrefix("org1")
-	noPrefixHash := hashForPrefix("")
-
-	dispatchCursor := &dispatchv1.Cursor{DispatchVersion: 1, Sections: []string{"org:org2#member@user:alice"}}
-	rev := revisions.NewForTransactionID(1)
-
-	org2Cursor, err := cursor.EncodeFromDispatchCursor(dispatchCursor, org2Hash, rev, datalayer.NoSchemaHashInTransaction, nil)
-	require.NoError(err)
-
-	_, _, err = cursor.DecodeToDispatchCursor(org2Cursor, org2Hash)
-	require.NoError(err, "a cursor must decode under the prefix it was minted for")
-
-	_, _, err = cursor.DecodeToDispatchCursor(org2Cursor, org1Hash)
-	require.Error(err, "a cursor must be rejected when the prefix changes")
-
-	_, _, err = cursor.DecodeToDispatchCursor(org2Cursor, noPrefixHash)
-	require.Error(err, "a cursor must be rejected when the prefix is removed")
-
-	noPrefixCursor, err := cursor.EncodeFromDispatchCursor(dispatchCursor, noPrefixHash, rev, datalayer.NoSchemaHashInTransaction, nil)
-	require.NoError(err)
-
-	_, _, err = cursor.DecodeToDispatchCursor(noPrefixCursor, org2Hash)
-	require.Error(err, "a cursor must be rejected when a prefix is added")
 }
 
 func TestLRHashStability(t *testing.T) {

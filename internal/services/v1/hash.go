@@ -46,24 +46,16 @@ func computeReadRelationshipsRequestHash(req *v1.ReadRelationshipsRequest) (stri
 		srf = osf.OptionalRelation.Relation
 	}
 
-	arguments := map[string]any{
-		"filter-resource-type": req.RelationshipFilter.ResourceType,
-		"filter-relation":      req.RelationshipFilter.OptionalRelation,
-		"filter-resource-id":   req.RelationshipFilter.OptionalResourceId,
-		"subject-type":         osf.SubjectType,
-		"subject-relation":     srf,
-		"subject-resource-id":  osf.OptionalSubjectId,
-		"limit":                req.OptionalLimit,
-	}
-
-	// The resource ID prefix is only contributed to the hash when set, so that
-	// requests without a prefix keep producing exactly the same hash (and
-	// therefore the same cursor tokens) as before the prefix was hashed.
-	if prefix := req.RelationshipFilter.OptionalResourceIdPrefix; prefix != "" {
-		arguments["filter-resource-id-prefix"] = prefix
-	}
-
-	return computeCallHash("v1.readrelationships", req.Consistency, arguments)
+	return computeCallHash("v1.readrelationships", req.Consistency, map[string]any{
+		"filter-resource-type":      req.RelationshipFilter.ResourceType,
+		"filter-relation":           req.RelationshipFilter.OptionalRelation,
+		"filter-resource-id":        req.RelationshipFilter.OptionalResourceId,
+		"filter-resource-id-prefix": req.RelationshipFilter.OptionalResourceIdPrefix,
+		"subject-type":              osf.SubjectType,
+		"subject-relation":          srf,
+		"subject-resource-id":       osf.OptionalSubjectId,
+		"limit":                     req.OptionalLimit,
+	})
 }
 
 // computeDeleteRelationshipsRequestHash computes the hash baked into a
