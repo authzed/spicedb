@@ -932,8 +932,19 @@ func checkIntersectionTupleToUserset(
 			}
 
 			// Add any caveats on the subject from the starting relationship(s) as well.
+			// mappingsForSubject returns the {resourceID, caveat} mapping for EVERY resource that
+			// reaches this subject through the tupleset relation, so it MUST be filtered to the
+			// resourceID being computed here. A caveat on a sibling resource's tupleset edge does NOT
+			// belong on this resource: without this filter, a caveated sibling edge leaks its caveat
+			// onto a resource whose own edge is uncaveated, turning a determined member into a
+			// conditional one. The caller then evaluates a caveat that does not apply, and a false
+			// result wrongly DENIES access that should be granted (over-restrictive). The standard TTU
+			// path (mapFoundResources) routes each caveat to riac.resourceID for the same reason.
 			resourceIDAndCaveats := checksToDispatch.mappingsForSubject(subject.ObjectType, subject.ObjectID, subject.Relation)
 			for _, riac := range resourceIDAndCaveats {
+				if riac.resourceID != resourceID {
+					continue
+				}
 				if riac.caveat != nil {
 					caveats = append(caveats, wrapCaveat(riac.caveat))
 				}
