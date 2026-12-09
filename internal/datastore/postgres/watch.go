@@ -172,17 +172,18 @@ func (pgd *pgDatastore) Watch(
 					}
 				}
 
-				// The next poll starts from a snapshot that sees every transaction seen so far.
-				// - It keeps what the current snapshot sees. The snapshot of a transaction read in
-				//   this poll does not see a shorter transaction that started after it, even when
-				//   an earlier poll delivered it: starting from there delivers it again.
-				// - It adds what each transaction read in this poll sees, itself included. Those
-				//   transactions had committed before this poll, so this poll or an earlier one
-				//   delivered them.
+				// The next poll starts from a snapshot that sees every transaction delivered so far.
+				// It combines:
+				// - the current snapshot. The snapshot of a transaction read in this poll may not
+				//   see a shorter transaction that started after it and was delivered by an
+				//   earlier poll: restarting from it would deliver that transaction again.
+				// - the snapshot of each transaction read in this poll, which sees that
+				//   transaction as complete. It sees only transactions that committed before that
+				//   transaction started, and this poll or an earlier one delivered them.
 				lastTxn := newTxns[len(newTxns)-1]
 				seen := currentTxn.snapshot
 				for _, newTx := range newTxns {
-					seen = seen.union(newTx.snapshot)
+					seen = seen.markCompleteFrom(newTx.snapshot)
 				}
 				currentTxn = postgresRevision{
 					snapshot:                      seen,

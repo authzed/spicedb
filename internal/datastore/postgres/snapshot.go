@@ -273,11 +273,12 @@ func (s pgSnapshot) markComplete(txid uint64) pgSnapshot {
 	return newSnapshot
 }
 
-// union returns a snapshot that sees a transaction as complete when either s or other does.
-// Only a transaction in progress in both stays in progress.
-func (s pgSnapshot) union(other pgSnapshot) pgSnapshot {
-	// A transaction below the new xmax that neither snapshot sees is in the xip list of one
-	// of them, so looking at both xip lists is enough.
+// markCompleteFrom returns a snapshot in which a transaction is complete if s or other
+// sees it as complete. A transaction stays in progress only if it is in progress in both.
+func (s pgSnapshot) markCompleteFrom(other pgSnapshot) pgSnapshot {
+	// A transaction stays in progress only if one of the two xip lists holds it. Below its
+	// xmax, a snapshot lists every transaction it does not see as complete, and the new
+	// xmax is the larger of the two.
 	var xipList []uint64
 	for _, txid := range slices.Concat(s.xipList, other.xipList) {
 		if !s.txVisible(txid) && !other.txVisible(txid) {
