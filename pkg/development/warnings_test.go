@@ -249,6 +249,227 @@ func TestWarnings(t *testing.T) {
 			`,
 			expectedWarning: nil,
 		},
+		{
+			name:   "mixed operators exclusion and intersection",
+			schema: "definition user {}\ndefinition doc {\nrelation viewer: user\nrelation editor: user\nrelation blocked: user\npermission view = viewer - blocked & editor\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       6,
+				Column:     28,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:   "mixed operators union and exclusion",
+			schema: "definition user {}\ndefinition doc {\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\npermission view = a1a + b1b - c1c\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       6,
+				Column:     19,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:            "mixed operators with explicit parentheses",
+			schema:          "definition user {}\ndefinition doc {\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\npermission view = (a1a - b1b) & c1c\n}",
+			expectedWarning: nil,
+		},
+		{
+			name:   "mixed operators within nested parentheses",
+			schema: "definition user {}\ndefinition doc {\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission view = a1a & (b1b + c1c - d1d)\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       7,
+				Column:     26,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:            "mixed operators suppressed via ignore-warning comment",
+			schema:          "definition user {}\ndefinition doc {\nrelation viewer: user\nrelation editor: user\nrelation blocked: user\n// spicedb-ignore-warning: mixed-operators-without-parentheses\npermission view = viewer - blocked & editor\n}",
+			expectedWarning: nil,
+		},
+		{
+			name:            "same operator repeated is not mixed",
+			schema:          "definition user {}\ndefinition doc {\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\npermission view = a1a + b1b + c1c\n}",
+			expectedWarning: nil,
+		},
+		{
+			name: "mixed operators across multiple lines",
+			schema: `definition user {}
+			definition doc {
+				relation viewer: user
+				relation editor: user
+				relation blocked: user
+				permission view = viewer -
+					blocked &
+					editor
+			}`,
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       7,
+				Column:     6,
+				SourceCode: "view",
+			},
+		},
+		{
+			name: "mixed operators across multiple lines with explicit parentheses",
+			schema: `definition user {}
+			definition doc {
+				relation viewer: user
+				relation editor: user
+				relation blocked: user
+				permission view = (viewer -
+					blocked) &
+					editor
+			}`,
+			expectedWarning: nil,
+		},
+		{
+			name:   "mixed operators union then intersection",
+			schema: "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = a1a + b1b & c1c\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       9,
+				Column:     19,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:   "mixed operators intersection then union",
+			schema: "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = a1a & b1b + c1c\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       9,
+				Column:     25,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:   "mixed operators exclusion then union",
+			schema: "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = a1a - b1b + c1c\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       9,
+				Column:     25,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:   "mixed operators intersection then exclusion",
+			schema: "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = a1a & b1b - c1c\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       9,
+				Column:     19,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:   "mixed operators with all three operators",
+			schema: "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = a1a + b1b & c1c - d1d\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       9,
+				Column:     19,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:   "mixed operators with an arrow operand",
+			schema: "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = parent->other + a1a & b1b\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       9,
+				Column:     19,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:   "mixed operators with a functioned arrow operand",
+			schema: "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = parent.any(other) - a1a + b1b\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       9,
+				Column:     39,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:   "mixed operators with a parenthesized single operand",
+			schema: "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = (a1a) + b1b & c1c\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       9,
+				Column:     19,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:   "mixed operators inside parentheses wrapping the whole expression",
+			schema: "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = (a1a + b1b & c1c)\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       9,
+				Column:     20,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:   "mixed operators inside doubly nested parentheses",
+			schema: "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = a1a + (b1b & (c1c - d1d + a1a))\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       9,
+				Column:     39,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:            "union of a parenthesized intersection",
+			schema:          "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = a1a + (b1b & c1c)\n}",
+			expectedWarning: nil,
+		},
+		{
+			name:            "exclusion of a parenthesized intersection",
+			schema:          "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = a1a - (b1b & c1c)\n}",
+			expectedWarning: nil,
+		},
+		{
+			name:            "every operator change parenthesized",
+			schema:          "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = ((a1a + b1b) & c1c) - d1d\n}",
+			expectedWarning: nil,
+		},
+		{
+			name:            "different operators at different nesting depths",
+			schema:          "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = a1a + (b1b & (c1c - d1d))\n}",
+			expectedWarning: nil,
+		},
+		{
+			name:            "arrow inside parenthesized union",
+			schema:          "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = (parent->other + a1a) & b1b\n}",
+			expectedWarning: nil,
+		},
+		{
+			name:            "same operator repeated with arrows",
+			schema:          "definition user {}\ndefinition doc {\nrelation parent: doc\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\nrelation d1d: user\npermission other = a1a\npermission view = parent->other + parent.any(other) + a1a\n}",
+			expectedWarning: nil,
+		},
+		{
+			name:   "mixed operators in a partial",
+			schema: "use partial\ndefinition user {}\npartial viewable {\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\npermission view = a1a - b1b & c1c\n}\ndefinition doc {\n...viewable\n}",
+			expectedWarning: &developerv1.DeveloperWarning{
+				Message:    "Permission \"view\" mixes operators (union, intersection, exclusion) at the same level without explicit parentheses; consider adding parentheses to clarify precedence (mixed-operators-without-parentheses)",
+				Line:       7,
+				Column:     25,
+				SourceCode: "view",
+			},
+		},
+		{
+			name:            "mixed operators in a partial suppressed via ignore-warning comment",
+			schema:          "use partial\ndefinition user {}\npartial viewable {\nrelation a1a: user\nrelation b1b: user\nrelation c1c: user\n// spicedb-ignore-warning: mixed-operators-without-parentheses\npermission view = a1a - b1b & c1c\n}\ndefinition doc {\n...viewable\n}",
+			expectedWarning: nil,
+		},
 	}
 
 	for _, tc := range tcs {
