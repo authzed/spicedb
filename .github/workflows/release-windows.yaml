@@ -18,16 +18,16 @@ jobs:
         with:
           fetch-depth: 0
       - uses: "authzed/actions/setup-go@main"
-      - uses: "nowsprinting/check-version-format-action@af8787bf5058bea78ecc228899471187575e48c3" # v5.0.6
+      - uses: "nowsprinting/check-version-format-action@313abf385e508f201f555bef71d99afe329a80b5" # v5.0.9
         id: "version"
         with:
           prefix: "v"
-      - uses: "authzed/actions/docker-login@11667c9b2e8b3649ad2af4d788e57d18f8e8eaf1" # main
+      - uses: "authzed/actions/docker-login@27b6a88867fd94e47007b09ddbdcb688f34dd5e2" # main
         with:
           quayio_token: "${{ secrets.QUAYIO_PASSWORD }}"
           github_token: "${{ secrets.GITHUB_TOKEN }}"
           dockerhub_token: "${{ secrets.DOCKERHUB_ACCESS_TOKEN }}"
-      - uses: "goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94" # v7.2.3
+      - uses: "goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de" # v7.3.0
         with:
           distribution: "goreleaser-pro"
           # NOTE: keep in sync with goreleaser version in other job.
@@ -40,7 +40,7 @@ jobs:
           CHOCOLATEY_API_KEY: "${{ secrets.CHOCOLATEY_API_KEY }}"
       - name: "Notify Slack if failure"
         if: "failure()"
-        uses: "slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d" # v4.0.0
+        uses: "slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa" # v4.1.0
         with:
           webhook: "${{ secrets.SLACK_WEBHOOK_URL }}"
           webhook-type: "incoming-webhook"
