@@ -19,6 +19,7 @@ const (
 	checkViaRelationPrefix    cachePrefix = "cr"
 	checkViaCanonicalPrefix   cachePrefix = "cc"
 	lookupPrefix              cachePrefix = "l"
+	lookupResources3Prefix    cachePrefix = "l3"
 	expandPrefix              cachePrefix = "e"
 	lookupSubjectsPrefix      cachePrefix = "ls"
 	planCheckPrefix           cachePrefix = "pc"
@@ -30,6 +31,7 @@ var cachePrefixes = []cachePrefix{
 	checkViaRelationPrefix,
 	checkViaCanonicalPrefix,
 	lookupPrefix,
+	lookupResources3Prefix,
 	expandPrefix,
 	lookupSubjectsPrefix,
 	planCheckPrefix,
@@ -108,7 +110,9 @@ func lookupResourcesRequest3ToKey(req *v1.DispatchLookupResources3Request) (Disp
 	if err != nil {
 		return emptyDispatchCacheKey, err
 	}
-	return dispatchCacheKeyHash(lookupPrefix, req.Metadata.AtRevision,
+	// LR3 must not share LR2's prefix: the two cache different response types, and with
+	// equal keys one would be decoded as the other.
+	return dispatchCacheKeyHash(lookupResources3Prefix, req.Metadata.AtRevision,
 		hashableRelationReference{req.ResourceRelation},
 		hashableRelationReference{req.SubjectRelation},
 		hashableIds(req.SubjectIds),

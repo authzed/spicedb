@@ -17,6 +17,9 @@ import (
 
 	"github.com/authzed/spicedb/internal/datastore/dsfortesting"
 	"github.com/authzed/spicedb/internal/datastore/proxy/indexcheck"
+	"github.com/authzed/spicedb/internal/dispatch"
+	"github.com/authzed/spicedb/internal/dispatch/caching"
+	"github.com/authzed/spicedb/internal/dispatch/combined"
 	"github.com/authzed/spicedb/internal/testserver"
 	testdatastore "github.com/authzed/spicedb/internal/testserver/datastore"
 	"github.com/authzed/spicedb/internal/testserver/datastore/config"
@@ -65,21 +68,73 @@ func TestNonMemdbSteelThreads(t *testing.T) {
 	}
 }
 
+// lookupResourcesOperations are the operations that also run against a server using the LR2
+// LookupResources engine. Both engines share one caching dispatcher, as nodes of a cluster
+// can for a brief window during a rollout that changes --experimental-lookup-resources-version,
+// so a cache entry of one engine served to the other changes the results.
+//
+// TODO: once LR2 is removed, remove the LR2 server and its comparison, and run each test
+// with its own local-only dispatcher again.
+var lookupResourcesOperations = map[string]bool{
+	"lookupResources":         true,
+	"cursoredLookupResources": true,
+}
+
+// sharedDispatcher lets several test servers use one dispatcher. Each server closes its
+// dispatcher when it stops, so Close does nothing here and the test closes the dispatcher once.
+type sharedDispatcher struct {
+	dispatch.Dispatcher
+}
+
+func (sharedDispatcher) Close() error { return nil }
+
+func newSharedCachingDispatcher(t *testing.T) dispatch.Dispatcher {
+	t.Helper()
+
+	dispatcher, err := combined.NewDispatcher(combined.Cache(caching.DispatchTestCache(t)))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = dispatcher.Close()
+	})
+
+	return sharedDispatcher{dispatcher}
+}
+
 func runSteelThreadTest(t *testing.T, tc steelThreadTestCase, ds datastore.Datastore) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 
-	clientConn, _, _ := testserver.NewTestServerWithConfigAndDatastore(t, false, testserver.DefaultTestServerConfig, ds, func(t testing.TB, ds datastore.Datastore) (datastore.Datastore, datastore.Revision) {
+	dispatcher := newSharedCachingDispatcher(t)
+
+	lr3Config := testserver.DefaultTestServerConfig
+	lr3Config.Dispatcher = dispatcher
+
+	var populatedRevision datastore.Revision
+	clientConn, _, _ := testserver.NewTestServerWithConfigAndDatastore(t, false, lr3Config, ds, func(t testing.TB, ds datastore.Datastore) (datastore.Datastore, datastore.Revision) {
 		// Load in the data.
 		_, rev, err := validationfile.PopulateFromFiles(ctx, datalayer.NewDataLayer(ds), caveattypes.Default.TypeSet, []string{"testdata/" + tc.datafile})
 		require.NoError(t, err)
 
+		populatedRevision = rev
 		return ds, rev
+	})
+
+	lr2Config := testserver.DefaultTestServerConfig
+	lr2Config.EnableExperimentalLookupResources3 = false
+	lr2Config.Dispatcher = dispatcher
+
+	lr2ClientConn, _, _ := testserver.NewTestServerWithConfigAndDatastore(t, false, lr2Config, ds, func(t testing.TB, ds datastore.Datastore) (datastore.Datastore, datastore.Revision) {
+		// The data is already loaded.
+		return ds, populatedRevision
 	})
 
 	clients := stClients{
 		PermissionsClient: v1.NewPermissionsServiceClient(clientConn),
 		SchemaClient:      v1.NewSchemaServiceClient(clientConn),
+	}
+	lr2Clients := stClients{
+		PermissionsClient: v1.NewPermissionsServiceClient(lr2ClientConn),
+		SchemaClient:      v1.NewSchemaServiceClient(lr2ClientConn),
 	}
 	for _, operationInfo := range tc.operations {
 		t.Run(operationInfo.name, func(t *testing.T) {
@@ -110,6 +165,18 @@ func runSteelThreadTest(t *testing.T, tc steelThreadTestCase, ds datastore.Datas
 
 			// Compare the actual and expected results.
 			require.Equal(t, string(expected), "---\n"+string(actual))
+
+			if !lookupResourcesOperations[operationInfo.operationName] {
+				return
+			}
+
+			// The LR2 engine must return the same results, from the same dispatch cache.
+			lr2Result, err := handler(operationInfo.arguments, lr2Clients)
+			require.NoError(t, err)
+
+			lr2Actual, err := yamlv3.Marshal(lr2Result)
+			require.NoError(t, err)
+			require.Equal(t, string(expected), "---\n"+string(lr2Actual), "LR2 results differ")
 		})
 	}
 }
