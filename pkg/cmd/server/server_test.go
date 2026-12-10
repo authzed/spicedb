@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -18,10 +19,12 @@ import (
 	"go.uber.org/goleak"
 	"go.uber.org/mock/gomock"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/balancer"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
 	"github.com/authzed/authzed-go/pkg/requestmeta"
 	v1 "github.com/authzed/authzed-go/proto/authzed/api/v1"
@@ -34,6 +37,7 @@ import (
 	v1svc "github.com/authzed/spicedb/internal/services/v1"
 	"github.com/authzed/spicedb/pkg/cmd/datastore"
 	"github.com/authzed/spicedb/pkg/cmd/util"
+	pkgdatastore "github.com/authzed/spicedb/pkg/datastore"
 	dsmocks "github.com/authzed/spicedb/pkg/datastore/mocks"
 	"github.com/authzed/spicedb/pkg/middleware/consistency"
 	"github.com/authzed/spicedb/pkg/testutil"
@@ -640,7 +644,7 @@ func TestModifyUnaryMiddleware(t *testing.T) {
 		},
 	}}
 
-	opt := MiddlewareOption{logging.Logger, nil, false, nil, false, false, false, "testing", consistency.TreatMismatchingTokensAsFullConsistency, memoryprotection.NewNoopMemoryUsageProvider(), nil, nil}
+	opt := MiddlewareOption{logging.Logger, nil, false, nil, false, false, false, "testing", consistency.TreatMismatchingTokensAsFullConsistency, memoryprotection.NewNoopMemoryUsageProvider(), nil, nil, nil}
 	opt = opt.WithDatastore(nil)
 
 	defaultMw, err := DefaultUnaryMiddleware(opt)
@@ -668,7 +672,7 @@ func TestModifyStreamingMiddleware(t *testing.T) {
 		},
 	}}
 
-	opt := MiddlewareOption{logging.Logger, nil, false, nil, false, false, false, "testing", consistency.TreatMismatchingTokensAsFullConsistency, memoryprotection.NewNoopMemoryUsageProvider(), nil, nil}
+	opt := MiddlewareOption{logging.Logger, nil, false, nil, false, false, false, "testing", consistency.TreatMismatchingTokensAsFullConsistency, memoryprotection.NewNoopMemoryUsageProvider(), nil, nil, nil}
 	opt = opt.WithDatastore(nil)
 
 	defaultMw, err := DefaultStreamingMiddleware(opt)
@@ -925,4 +929,352 @@ func TestShutdownReportsNotServingBeforeClosingListeners(t *testing.T) {
 
 	require.NoError(t, <-runDone)
 	require.GreaterOrEqual(t, time.Since(stoppedAt), shutdownDrainDelay, "listeners closed before the drain delay elapsed")
+}
+
+func TestDispatchStrategyOverridesConfig(t *testing.T) {
+	t.Parallel()
+
+	secondaries := map[string]string{"tiger": "localhost:2"}
+	for _, tc := range []struct {
+		name          string
+		config        *Config
+		expectEnabled bool
+		expectedError string
+	}{
+		{
+			name:   "disabled",
+			config: &Config{DispatchUpstreamAddr: "localhost:1", DispatchSecondaryUpstreamAddrs: secondaries},
+		},
+		{
+			name:          "enabled",
+			config:        &Config{DispatchSecondaryAllowStrategyOverride: true, DispatchUpstreamAddr: "localhost:1", DispatchSecondaryUpstreamAddrs: secondaries},
+			expectEnabled: true,
+		},
+		{
+			name:          "without a dispatch upstream",
+			config:        &Config{DispatchSecondaryAllowStrategyOverride: true, DispatchSecondaryUpstreamAddrs: secondaries},
+			expectedError: "require a dispatch upstream and secondary dispatch upstreams",
+		},
+		{
+			name:          "without secondaries",
+			config:        &Config{DispatchSecondaryAllowStrategyOverride: true, DispatchUpstreamAddr: "localhost:1"},
+			expectedError: "require a dispatch upstream and secondary dispatch upstreams",
+		},
+		{
+			name:          "with a custom dispatcher",
+			config:        &Config{DispatchSecondaryAllowStrategyOverride: true, DispatchUpstreamAddr: "localhost:1", DispatchSecondaryUpstreamAddrs: secondaries, Dispatcher: dispatchmocks.NewMockDispatcher(gomock.NewController(t))},
+			expectedError: "not supported with a custom dispatcher",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			overrides, err := tc.config.dispatchStrategyOverrides()
+			if tc.expectedError != "" {
+				require.ErrorContains(t, err, tc.expectedError)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.expectEnabled, overrides != nil)
+		})
+	}
+}
+
+func TestDispatchStrategyOverrideHeader(t *testing.T) {
+	// main registers the dispatch hashring balancer; the dispatcher's client needs it.
+	balancer.Register(ConsistentHashringBuilder)
+
+	for _, tc := range []struct {
+		name          string
+		allow         bool
+		queryPlan     []string
+		override      string
+		call          func(context.Context, *grpc.ClientConn) error
+		expectedError string
+	}{
+		{
+			name:          "rejected when overrides are disabled",
+			override:      "hedged(['tiger'])",
+			call:          checkPermission,
+			expectedError: "dispatch strategy overrides are not enabled on this server",
+		},
+		{
+			name:          "invalid override",
+			allow:         true,
+			override:      "hedged(['unknown'])",
+			call:          checkPermission,
+			expectedError: "unknown secondary dispatcher `unknown`",
+		},
+		// The query plan engine dispatches to the primary only, so it would ignore the override.
+		{
+			name:          "check served by the query plan engine",
+			allow:         true,
+			queryPlan:     []string{"check"},
+			override:      "hedged(['tiger'])",
+			call:          checkPermission,
+			expectedError: "query plan",
+		},
+		{
+			name:          "lookup resources served by the query plan engine",
+			allow:         true,
+			queryPlan:     []string{"lr"},
+			override:      "hedged(['tiger'])",
+			call:          lookupResources,
+			expectedError: "query plan",
+		},
+		{
+			name:          "lookup subjects served by the query plan engine",
+			allow:         true,
+			queryPlan:     []string{"ls"},
+			override:      "hedged(['tiger'])",
+			call:          lookupSubjects,
+			expectedError: "query plan",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+
+			ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, 1*time.Second, 10*time.Second)
+			require.NoError(t, err)
+
+			opts := []ConfigOption{
+				WithDatastore(ds),
+				WithGRPCServer(util.GRPCServerConfig{Network: util.BufferedNetwork, Enabled: true}),
+				WithGRPCAuthFunc(func(ctx context.Context) (context.Context, error) { return ctx, nil }),
+				WithHTTPGateway(util.HTTPServerConfig{HTTPEnabled: false}),
+				WithMetricsAPI(util.HTTPServerConfig{HTTPEnabled: false}),
+				WithDispatchServer(util.GRPCServerConfig{Enabled: false}),
+				WithSilentlyDisableTelemetry(true),
+				WithEnableMemoryProtectionMiddleware(false),
+				SetExperimentalQueryPlan(tc.queryPlan),
+			}
+			if tc.allow {
+				opts = append(opts,
+					WithDispatchUpstreamAddr("localhost:1"),
+					SetDispatchSecondaryUpstreamAddrs(map[string]string{"tiger": "localhost:2"}),
+					WithDispatchSecondaryAllowStrategyOverride(true),
+				)
+			}
+
+			srv, err := NewConfigWithOptionsAndDefaults(opts...).Complete(ctx)
+			require.NoError(t, err)
+
+			conn, err := srv.NewClient()
+			require.NoError(t, err)
+			defer conn.Close()
+
+			go func() {
+				assert.NoError(t, srv.Run(ctx))
+			}()
+
+			err = tc.call(requestmeta.WithDispatchStrategy(ctx, tc.override), conn)
+			require.Equal(t, codes.InvalidArgument, status.Code(err), "error: %v", err)
+			require.ErrorContains(t, err, tc.expectedError)
+		})
+	}
+}
+
+// TestDispatchStrategyOverrideEveryHop runs two nodes, A and B, that dispatch to each other over
+// TCP, and checks a permission four dispatches deep through A, with an override that prefers
+// the secondary `tiger`.
+func TestDispatchStrategyOverrideEveryHop(t *testing.T) {
+	// main registers the dispatch hashring balancer; the dispatcher's client needs it.
+	balancer.Register(ConsistentHashringBuilder)
+
+	for _, tc := range []struct {
+		name string
+		// bAllows enables overrides on B. Then B is A's secondary and A is B's, and each node
+		// dispatches to itself; otherwise B dispatches to A.
+		bAllows bool
+		// expectedRaces counts the dispatches raced under the override, on both nodes.
+		expectedRaces float64
+	}{
+		{
+			// Every dispatch goes to the secondary of the node that makes it, so the nodes
+			// alternate, and each races the dispatches it makes under the override.
+			name:          "every node applies the override",
+			bAllows:       true,
+			expectedRaces: 4,
+		},
+		{
+			// A's first dispatch goes to B, which dispatches the rest to A: had B forwarded
+			// the override, A would race them under it.
+			name:          "a node with overrides disabled neither applies nor forwards it",
+			expectedRaces: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+
+			ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, 1*time.Second, 10*time.Second)
+			require.NoError(t, err)
+
+			addrA, addrB := freeLocalAddr(t), freeLocalAddr(t)
+			upstreamB, secondariesB := addrB, map[string]string{"tiger": addrA}
+			if !tc.bAllows {
+				upstreamB, secondariesB = addrA, nil
+			}
+			connA := startDispatchingNode(ctx, t, ds, "a", addrA, addrA, map[string]string{"tiger": addrB}, true)
+			startDispatchingNode(ctx, t, ds, "b", addrB, upstreamB, secondariesB, tc.bAllows)
+
+			_, err = v1.NewSchemaServiceClient(connA).WriteSchema(ctx, &v1.WriteSchemaRequest{Schema: `
+				definition user {}
+				definition group {
+					relation member: user | group#member
+				}
+				definition document {
+					relation viewer: group#member
+					permission view = viewer
+				}`})
+			require.NoError(t, err)
+
+			rels := []string{
+				"group:g3#member@user:emilia",
+				"group:g2#member@group:g3#member",
+				"group:g1#member@group:g2#member",
+				"document:doc#viewer@group:g1#member",
+			}
+			updates := make([]*v1.RelationshipUpdate, 0, len(rels))
+			for _, rel := range rels {
+				updates = append(updates, tuple.MustUpdateToV1RelationshipUpdate(tuple.Touch(tuple.MustParse(rel))))
+			}
+			_, err = v1.NewPermissionsServiceClient(connA).WriteRelationships(ctx, &v1.WriteRelationshipsRequest{Updates: updates})
+			require.NoError(t, err)
+
+			races := overrideRaces(t)
+			resp, err := v1.NewPermissionsServiceClient(connA).CheckPermission(
+				requestmeta.WithDispatchStrategy(ctx, "prefer_secondary(['tiger'], duration('10s'))"),
+				&v1.CheckPermissionRequest{
+					Consistency: &v1.Consistency{Requirement: &v1.Consistency_FullyConsistent{FullyConsistent: true}},
+					Resource:    &v1.ObjectReference{ObjectType: "document", ObjectId: "doc"},
+					Permission:  "view",
+					Subject:     &v1.SubjectReference{Object: &v1.ObjectReference{ObjectType: "user", ObjectId: "emilia"}},
+				})
+			require.NoError(t, err)
+			require.Equal(t, v1.CheckPermissionResponse_PERMISSIONSHIP_HAS_PERMISSION, resp.Permissionship)
+			require.InDelta(t, races+tc.expectedRaces, overrideRaces(t), 0)
+		})
+	}
+}
+
+// startDispatchingNode runs a node that serves dispatches over TCP at dispatchAddr, dispatches
+// to upstreamAddr, and has the given secondaries. It returns a client of the node's API.
+func startDispatchingNode(ctx context.Context, t *testing.T, ds pkgdatastore.Datastore, name, dispatchAddr, upstreamAddr string, secondaries map[string]string, allowOverrides bool) *grpc.ClientConn {
+	t.Helper()
+
+	opts := []ConfigOption{
+		WithDatastore(ds),
+		WithPresharedSecureKey("testkey"),
+		WithGRPCServer(util.GRPCServerConfig{Network: util.BufferedNetwork, Enabled: true}),
+		WithGRPCAuthFunc(func(ctx context.Context) (context.Context, error) { return ctx, nil }),
+		WithHTTPGateway(util.HTTPServerConfig{HTTPEnabled: false}),
+		WithMetricsAPI(util.HTTPServerConfig{HTTPEnabled: false}),
+		WithDispatchServer(util.GRPCServerConfig{Network: "tcp", Address: dispatchAddr, Enabled: true}),
+		WithDispatchUpstreamAddr(upstreamAddr),
+		SetDispatchSecondaryUpstreamAddrs(secondaries),
+		WithDispatchSecondaryAllowStrategyOverride(allowOverrides),
+		// Every dispatch must reach a race.
+		WithDispatchCacheConfig(CacheConfig{Enabled: false}),
+		WithClusterDispatchCacheConfig(CacheConfig{Enabled: false}),
+		WithDispatchClientMetricsPrefix("override_" + name + "_client"),
+		WithDispatchClusterMetricsPrefix("override_" + name + "_cluster"),
+		WithSilentlyDisableTelemetry(true),
+		WithEnableMemoryProtectionMiddleware(false),
+	}
+
+	srv, err := NewConfigWithOptionsAndDefaults(opts...).Complete(ctx)
+	require.NoError(t, err)
+
+	conn, err := srv.NewClient()
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close() })
+
+	go func() {
+		assert.NoError(t, srv.Run(ctx))
+	}()
+
+	require.Eventually(t, func() bool {
+		c, err := net.Dial("tcp", dispatchAddr)
+		if err != nil {
+			return false
+		}
+		c.Close()
+		return true
+	}, 5*time.Second, 10*time.Millisecond, "the dispatch server of %s did not start", name)
+	return conn
+}
+
+// freeLocalAddr returns a local TCP address that is free when it returns.
+func freeLocalAddr(t *testing.T) string {
+	t.Helper()
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer l.Close()
+	return l.Addr().String()
+}
+
+// overrideRaces returns the number of check dispatches raced under a strategy override so far,
+// in this process.
+func overrideRaces(t *testing.T) float64 {
+	t.Helper()
+
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+
+	var total float64
+	for _, family := range families {
+		if family.GetName() != "spicedb_dispatch_remote_dispatch_secondary_strategy_total" {
+			continue
+		}
+		for _, metric := range family.GetMetric() {
+			labels := map[string]string{}
+			for _, label := range metric.GetLabel() {
+				labels[label.GetName()] = label.GetValue()
+			}
+			if labels["rpc"] == "check" && labels["source"] == "override" {
+				total += metric.GetCounter().GetValue()
+			}
+		}
+	}
+	return total
+}
+
+// lookupResources returns the error of the first response of a LookupResources.
+func lookupResources(ctx context.Context, conn *grpc.ClientConn) error {
+	stream, err := v1.NewPermissionsServiceClient(conn).LookupResources(ctx, &v1.LookupResourcesRequest{
+		ResourceObjectType: "document",
+		Permission:         "view",
+		Subject:            &v1.SubjectReference{Object: &v1.ObjectReference{ObjectType: "user", ObjectId: "alice"}},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = stream.Recv()
+	return err
+}
+
+// lookupSubjects returns the error of the first response of a LookupSubjects.
+func lookupSubjects(ctx context.Context, conn *grpc.ClientConn) error {
+	stream, err := v1.NewPermissionsServiceClient(conn).LookupSubjects(ctx, &v1.LookupSubjectsRequest{
+		Resource:          &v1.ObjectReference{ObjectType: "document", ObjectId: "doc"},
+		Permission:        "view",
+		SubjectObjectType: "user",
+	})
+	if err != nil {
+		return err
+	}
+	_, err = stream.Recv()
+	return err
+}
+
+func checkPermission(ctx context.Context, conn *grpc.ClientConn) error {
+	_, err := v1.NewPermissionsServiceClient(conn).CheckPermission(ctx, &v1.CheckPermissionRequest{
+		Resource:   &v1.ObjectReference{ObjectType: "document", ObjectId: "doc"},
+		Permission: "view",
+		Subject:    &v1.SubjectReference{Object: &v1.ObjectReference{ObjectType: "user", ObjectId: "alice"}},
+	})
+	return err
 }

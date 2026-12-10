@@ -25,6 +25,7 @@ import (
 	"github.com/authzed/spicedb/internal/graph"
 	"github.com/authzed/spicedb/internal/graph/computed"
 	"github.com/authzed/spicedb/internal/logging"
+	"github.com/authzed/spicedb/internal/middleware/dispatchstrategy"
 	"github.com/authzed/spicedb/internal/middleware/perfinsights"
 	"github.com/authzed/spicedb/internal/middleware/usagemetrics"
 	"github.com/authzed/spicedb/internal/namespace"
@@ -72,6 +73,9 @@ func (ps *permissionServer) CheckPermission(ctx context.Context, req *v1.CheckPe
 	telemetry.LogicalChecks.Inc()
 
 	if ps.config.ExperimentalQueryPlan.Check {
+		if err := dispatchstrategy.RejectIfPresent(ctx, queryPlanReason); err != nil {
+			return nil, err
+		}
 		return ps.checkPermissionWithQueryPlan(ctx, req)
 	}
 
@@ -450,6 +454,10 @@ const (
 	lrv3CursorFlag = "lrv3"
 )
 
+// queryPlanReason is why requests the query plan engine serves reject a dispatch strategy
+// override: the engine dispatches to the primary only, so it would ignore the override.
+const queryPlanReason = "the query plan engine serves this request, and it does not use secondary dispatch"
+
 func (ps *permissionServer) LookupResources(req *v1.LookupResourcesRequest, resp v1.PermissionsService_LookupResourcesServer) error {
 	perfinsights.SetInContext(resp.Context(), func() perfinsights.APIShapeLabels {
 		return perfinsights.APIShapeLabels{
@@ -481,6 +489,9 @@ func (ps *permissionServer) LookupResources(req *v1.LookupResourcesRequest, resp
 	}
 
 	if ps.config.ExperimentalQueryPlan.LookupResources {
+		if err := dispatchstrategy.RejectIfPresent(resp.Context(), queryPlanReason); err != nil {
+			return err
+		}
 		return ps.lookupResourcesWithQueryPlan(req, resp)
 	}
 
@@ -898,6 +909,9 @@ func (ps *permissionServer) LookupSubjects(req *v1.LookupSubjectsRequest, resp v
 	ctx := resp.Context()
 
 	if ps.config.ExperimentalQueryPlan.LookupSubjects {
+		if err := dispatchstrategy.RejectIfPresent(ctx, queryPlanReason); err != nil {
+			return err
+		}
 		return ps.lookupSubjectsWithQueryPlan(req, resp)
 	}
 
