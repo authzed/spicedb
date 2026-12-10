@@ -27,7 +27,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 					ResourceType: "someresourcetype",
 				},
 			},
-			"0a0e721527f9e3b2",
+			"3c0a031d4f209bcf",
 		},
 		{
 			"full read",
@@ -46,7 +46,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"0375e86e0c72f281",
+			"8f8ce7d8a184e240",
 		},
 		{
 			"different resource type",
@@ -65,7 +65,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"a7d3548f8303f0ba",
+			"b2bc78b6cb075767",
 		},
 		{
 			"different resource id",
@@ -84,7 +84,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"77c9a81be9232973",
+			"a6e6fd151957ecc8",
 		},
 		{
 			"different resource relation",
@@ -103,7 +103,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"765b640f81f98ff5",
+			"ad8fdcecade62df8",
 		},
 		{
 			"no subject filter",
@@ -115,7 +115,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"42abbaaaf9d6cb12",
+			"2909a33ad7bac216",
 		},
 		{
 			"different subject type",
@@ -134,7 +134,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"55b37fccd04ae2df",
+			"b3fa4c0b3f638812",
 		},
 		{
 			"different subject id",
@@ -153,7 +153,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"0ba2e49c26fb8ae1",
+			"e67332675ef99eb7",
 		},
 		{
 			"different subject relation",
@@ -172,7 +172,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 1000,
 			},
-			"73e715ccd9ea2225",
+			"bfc30ca57f3768d8",
 		},
 		{
 			"different limit",
@@ -191,7 +191,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 				},
 				OptionalLimit: 999,
 			},
-			"7e7fdc450bf08327",
+			"f2f6e13bafe4db00",
 		},
 		{
 			"resource id and subject relation without resource relation",
@@ -207,7 +207,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 					},
 				},
 			},
-			"1b0455728cd81b91",
+			"6eeab5e97958b278",
 		},
 		{
 			"resource id and ellipsis subject relation without resource relation",
@@ -221,7 +221,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 					},
 				},
 			},
-			"98dfdb637fb29aad",
+			"0d55d3a5c1960714",
 		},
 		{
 			"resource id and subject type without resource relation",
@@ -234,7 +234,7 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 					},
 				},
 			},
-			"6c0048e73c254e0a",
+			"4dc1f870a936c989",
 		},
 		{
 			"resource id and subject id with subject relation without resource relation",
@@ -251,7 +251,52 @@ func TestReadRelationshipsHashStability(t *testing.T) {
 					},
 				},
 			},
-			"d5c22be8218c9ca2",
+			"daf5bd067d19552e",
+		},
+		{
+			"resource id prefix",
+			&v1.ReadRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType:             "org",
+					OptionalResourceIdPrefix: "org1",
+				},
+			},
+			"4307151ece742426",
+		},
+		{
+			"different resource id prefix",
+			&v1.ReadRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType:             "org",
+					OptionalResourceIdPrefix: "org2",
+				},
+			},
+			"2361973407dc502a",
+		},
+		{
+			"resource type and subject type without resource id or prefix",
+			&v1.ReadRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType: "org",
+					OptionalSubjectFilter: &v1.SubjectFilter{
+						SubjectType: "role",
+					},
+				},
+			},
+			"a6961589dd6c9f92",
+		},
+		{
+			"resource id prefix and subject type without resource relation",
+			&v1.ReadRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType:             "org",
+					OptionalResourceIdPrefix: "org1",
+					OptionalSubjectFilter: &v1.SubjectFilter{
+						SubjectType: "role",
+					},
+				},
+			},
+			"43c527264e7a2ac6",
 		},
 	}
 
