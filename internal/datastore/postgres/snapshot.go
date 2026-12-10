@@ -273,6 +273,28 @@ func (s pgSnapshot) markComplete(txid uint64) pgSnapshot {
 	return newSnapshot
 }
 
+// markCompleteFrom returns a snapshot in which a transaction is complete if s or other
+// sees it as complete. A transaction stays in progress only if it is in progress in both.
+func (s pgSnapshot) markCompleteFrom(other pgSnapshot) pgSnapshot {
+	// A transaction stays in progress only if one of the two xip lists holds it. Below its
+	// xmax, a snapshot lists every transaction it does not see as complete, and the new
+	// xmax is the larger of the two.
+	var xipList []uint64
+	for _, txid := range slices.Concat(s.xipList, other.xipList) {
+		if !s.txVisible(txid) && !other.txVisible(txid) {
+			xipList = append(xipList, txid)
+		}
+	}
+	slices.Sort(xipList)
+	xipList = slices.Compact(xipList)
+
+	xmax := max(s.xmax, other.xmax)
+	if len(xipList) == 0 {
+		return pgSnapshot{xmin: xmax, xmax: xmax}
+	}
+	return pgSnapshot{xmin: xipList[0], xmax: xmax, xipList: xipList}
+}
+
 // markInProgress will create a new snapshot where the specified transaction will be marked as
 // in-progress and therefore invisible. For example, if the specified xmin falls between two
 // values in the xip list, it will be inserted in order.

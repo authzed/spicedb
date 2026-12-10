@@ -20,7 +20,8 @@ func TestMergedWatchCheckpointDoesNotClaimOneTransactionProvesTheWholeRevision(t
 		optionalTxID: NewXid8(102),
 	}
 
-	checkpoint := mergeWatchRevisions([]postgresRevision{lateCommit, earlyCommit})
+	beforeBoth := postgresRevision{snapshot: pgSnapshot{xmin: 101, xmax: 101}}
+	checkpoint := mergeWatchRevisions(beforeBoth, []postgresRevision{lateCommit, earlyCommit})
 	require.True(t, checkpoint.snapshot.txVisible(101))
 	require.True(t, checkpoint.snapshot.txVisible(102))
 	_, canCheckOneTransactionFirst := (strictReaderQueryFuncs{batcher: &pgx.Conn{}, revision: checkpoint}).checkFirstTxID()
