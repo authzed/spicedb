@@ -3,13 +3,18 @@
 package queryconsistency_test
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"path"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	v1 "github.com/authzed/authzed-go/proto/authzed/api/v1"
 
@@ -46,10 +51,10 @@ func TestQueryPlanConsistencyGRPC(t *testing.T) { // nolint:tparallel
 	require.NoError(t, err)
 
 	for _, filePath := range consistencyTestFiles {
-		if slices.Contains(skippedTestConfigs, filePath) {
-			t.Skip("skipping grpc consistency test: " + filePath)
-		}
 		t.Run(path.Base(filePath), func(t *testing.T) {
+			if slices.Contains(skippedTestConfigs, filePath) {
+				t.Skip("skipping grpc consistency test: " + filePath)
+			}
 			t.Parallel()
 			runQueryPlanConsistencyGRPCForFile(t, filePath)
 		})
@@ -310,4 +315,170 @@ func requireSubsetOf(t *testing.T, found []string, expected []string) {
 	}
 
 	require.Empty(t, expectedSet.Subtract(mapz.NewSet(found...)).AsSlice(), "missing expected object IDs")
+}
+
+const queryPlanWildcardSchema = `definition user {}
+definition group {
+	relation direct: user | user:*
+	permission anyone = direct
+}
+definition doc {
+	relation viewer: user | user:* | group#anyone
+	relation banned: user | user:*
+	relation editor: user | user:*
+	permission view = viewer
+	permission view_not_banned = viewer - banned
+	permission editor_and_viewer = editor & viewer
+}`
+
+var queryPlanWildcardRelationships = []string{
+	"doc:d1#viewer@user:*",
+	"doc:d3#viewer@group:w#anyone",
+	"group:w#direct@user:*",
+	"doc:d5#viewer@user:*",
+	"doc:d5#banned@user:tom",
+	"doc:d7#editor@user:*",
+	"doc:d7#viewer@user:*",
+}
+
+func newQueryPlanWildcardCluster(t *testing.T) v1.PermissionsServiceClient {
+	t.Helper()
+	return newSingleNodeCluster(t, true, queryPlanWildcardSchema, queryPlanWildcardRelationships)
+}
+
+func newSingleNodeCluster(t *testing.T, queryPlan bool, schema string, rels []string) v1.PermissionsServiceClient {
+	t.Helper()
+
+	ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, testTimedelta, memdb.DisableGC)
+	require.NoError(t, err)
+
+	var opts []server.ConfigOption
+	if queryPlan {
+		opts = append(opts,
+			server.WithExperimentalQueryPlan("check"),
+			server.WithExperimentalQueryPlan("lr"),
+			server.WithExperimentalQueryPlan("ls"),
+		)
+	}
+	conn := testserver.TestClusterWithDispatch(t, 1, ds, opts...)[0]
+
+	_, err = v1.NewSchemaServiceClient(conn).WriteSchema(t.Context(), &v1.WriteSchemaRequest{Schema: schema})
+	require.NoError(t, err)
+
+	updates := make([]*v1.RelationshipUpdate, 0, len(rels))
+	for _, r := range rels {
+		updates = append(updates, &v1.RelationshipUpdate{
+			Operation:    v1.RelationshipUpdate_OPERATION_TOUCH,
+			Relationship: tuple.ToV1Relationship(tuple.MustParse(r)),
+		})
+	}
+	client := v1.NewPermissionsServiceClient(conn)
+	_, err = client.WriteRelationships(t.Context(), &v1.WriteRelationshipsRequest{Updates: updates})
+	require.NoError(t, err)
+
+	return client
+}
+
+func fullyConsistent() *v1.Consistency {
+	return &v1.Consistency{Requirement: &v1.Consistency_FullyConsistent{FullyConsistent: true}}
+}
+
+// TestQueryPlanGRPCCheckRejectsWildcardSubject verifies that CheckPermission
+// rejects wildcard subjects with InvalidArgument.
+func TestQueryPlanGRPCCheckRejectsWildcardSubject(t *testing.T) {
+	client := newQueryPlanWildcardCluster(t)
+
+	resp, err := client.CheckPermission(t.Context(), &v1.CheckPermissionRequest{
+		Consistency: fullyConsistent(),
+		Resource:    &v1.ObjectReference{ObjectType: "doc", ObjectId: "d1"},
+		Permission:  "view",
+		Subject:     &v1.SubjectReference{Object: &v1.ObjectReference{ObjectType: "user", ObjectId: tuple.PublicWildcard}},
+	})
+	require.Equal(t, codes.InvalidArgument, status.Code(err),
+		"expected InvalidArgument for a wildcard subject; got response %v, error %v", resp, err)
+}
+
+// TestQueryPlanGRPCLookupSubjectsReturnsWildcards verifies that LookupSubjects
+// returns wildcard subjects along with any excluded concrete subjects.
+func TestQueryPlanGRPCLookupSubjectsReturnsWildcards(t *testing.T) {
+	client := newQueryPlanWildcardCluster(t)
+
+	for _, tc := range []struct {
+		resourceID, permission string
+		want                   []string
+	}{
+		{"d1", "view", []string{"*"}},
+		{"d3", "view", []string{"*"}},
+		{"d5", "view_not_banned", []string{"* except tom"}},
+		{"d7", "editor_and_viewer", []string{"*"}},
+	} {
+		t.Run(tc.resourceID+"#"+tc.permission, func(t *testing.T) {
+			stream, err := client.LookupSubjects(t.Context(), &v1.LookupSubjectsRequest{
+				Consistency:       fullyConsistent(),
+				Resource:          &v1.ObjectReference{ObjectType: "doc", ObjectId: tc.resourceID},
+				Permission:        tc.permission,
+				SubjectObjectType: "user",
+			})
+			require.NoError(t, err)
+
+			got := []string{}
+			for {
+				resp, err := stream.Recv()
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				require.NoError(t, err)
+
+				id := resp.Subject.SubjectObjectId
+				if len(resp.ExcludedSubjects) > 0 {
+					excluded := make([]string, 0, len(resp.ExcludedSubjects))
+					for _, e := range resp.ExcludedSubjects {
+						excluded = append(excluded, e.SubjectObjectId)
+					}
+					slices.Sort(excluded)
+					id += " except " + strings.Join(excluded, "+")
+				}
+				got = append(got, id)
+			}
+			require.ElementsMatch(t, tc.want, got)
+		})
+	}
+}
+
+// TestQueryPlanGRPCMaxDepthIsFailedPrecondition verifies that exceeding max
+// recursion depth returns FailedPrecondition.
+func TestQueryPlanGRPCMaxDepthIsFailedPrecondition(t *testing.T) {
+	const chainLength = 60 // exceeds default max depth of 50
+
+	rels := make([]string, 0, chainLength+1)
+	for i := range chainLength {
+		rels = append(rels, fmt.Sprintf("group:g%d#member@group:g%d#member", i, i+1))
+	}
+	rels = append(rels, fmt.Sprintf("group:g%d#member@user:tom", chainLength))
+
+	const schema = `definition user {}
+definition group {
+	relation member: user | group#member
+}`
+
+	for _, engine := range []struct {
+		name      string
+		queryPlan bool
+	}{
+		{"classic", false},
+		{"query plan", true},
+	} {
+		t.Run(engine.name, func(t *testing.T) {
+			client := newSingleNodeCluster(t, engine.queryPlan, schema, rels)
+
+			resp, err := client.CheckPermission(t.Context(), &v1.CheckPermissionRequest{
+				Consistency: fullyConsistent(),
+				Resource:    &v1.ObjectReference{ObjectType: "group", ObjectId: "g0"},
+				Permission:  "member",
+				Subject:     &v1.SubjectReference{Object: &v1.ObjectReference{ObjectType: "user", ObjectId: "tom"}},
+			})
+			require.Equal(t, codes.FailedPrecondition, status.Code(err),
+				"expected FailedPrecondition for a traversal deeper than the maximum depth; got response %v, error %v", resp, err)
+		})
+	}
 }

@@ -486,3 +486,28 @@ func TestRotateArrowMutation(t *testing.T) {
 		require.Equal(t, "outer", innerArrow.Args.RelationName)
 	})
 }
+
+// TestNullPropagationPreservesAliasSelfEdge verifies that NullPropagation does
+// not break reflexive self-checks (e.g. org:o2#perm1@org:o2#perm1) when an
+// alias wraps a null child.
+func TestNullPropagationPreservesAliasSelfEdge(t *testing.T) {
+	alias := Outline{
+		Type:        AliasIteratorType,
+		Args:        &IteratorArgs{DefinitionName: "org", RelationName: "perm1"},
+		SubOutlines: []Outline{{Type: NullIteratorType}},
+	}
+
+	check := func(t *testing.T, outline Outline) *Path {
+		t.Helper()
+		co, err := CanonicalizeOutline(outline)
+		require.NoError(t, err)
+		it, err := co.Compile()
+		require.NoError(t, err)
+		path, err := NewLocalContext(t.Context()).Check(it, NewObject("org", "o2"), NewObject("org", "o2").WithRelation("perm1"))
+		require.NoError(t, err)
+		return path
+	}
+
+	require.NotNil(t, check(t, alias), "unfolded alias answers the reflexive check")
+	require.NotNil(t, check(t, NullPropagation(alias)), "NullPropagation changed the reflexive check's answer")
+}

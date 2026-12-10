@@ -1,0 +1,37 @@
+---
+schema: |+
+  definition user {}
+
+  definition group {
+    relation rel1: doc#perm2
+    permission perm3 = rel1->rel2
+  }
+
+  definition doc {
+    relation rel2: group#perm3
+    permission perm2 = nil
+  }
+
+  definition folder {
+    relation rel1: org | folder#perm2
+    permission perm1 = rel1->rel2
+    permission perm2 = perm1
+  }
+
+  definition org {
+    relation rel2: org
+  }
+
+relationships: |-
+  doc:d2#rel2@group:g1#perm3
+  folder:f1#rel1@org:o4
+  org:o4#rel2@org:o3
+assertions:
+  assertTrue:
+    - "doc:d2#rel2@group:g1#perm3"
+    - "folder:f1#perm1@org:o3"
+    - "folder:f1#perm2@org:o3"
+  assertFalse:
+    - "doc:d2#rel2@group:g1"
+    - "folder:f1#perm1@org:o3#rel2"
+    - "folder:f1#perm2@org:o3#rel2"
