@@ -208,3 +208,64 @@ func TestConfigPrecedence(t *testing.T) {
 		require.Equal(t, uint16(23000), mergedConfig.DatastoreConfig.WatchBufferLength)
 	})
 }
+
+func TestMetricsModeFlagIsParsed(t *testing.T) {
+	flags := []string{
+		"--grpc-preshared-key", "some_key",
+		"--metrics-mode", "metrics",
+	}
+	RunServeTest(t, flags, func(t *testing.T, mergedConfig *server.Config) {
+		require.Equal(t, "metrics", mergedConfig.MetricsMode)
+		require.True(t, mergedConfig.MetricsAPI.HTTPEnabled)
+	})
+}
+
+func TestValidateMetricsFlags(t *testing.T) {
+	tcs := []struct {
+		name    string
+		args    []string
+		env     map[string]string
+		wantErr bool
+	}{
+		{name: "neither set"},
+		{name: "only enabled", args: []string{"--metrics-enabled=false"}},
+		{name: "only mode", args: []string{"--metrics-mode=metrics-and-pprof"}},
+		{name: "both flags", args: []string{"--metrics-enabled=true", "--metrics-mode=metrics"}, wantErr: true},
+		{name: "both flags, disabled", args: []string{"--metrics-enabled=false", "--metrics-mode=disabled"}, wantErr: true},
+		{
+			name:    "enabled from env var, mode from flag",
+			args:    []string{"--metrics-mode=metrics"},
+			env:     map[string]string{"SPICEDB_METRICS_ENABLED": "true"},
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tcs {
+		t.Run(tc.name, func(t *testing.T) {
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+
+			config := server.NewConfigWithOptionsAndDefaults()
+			cmd := NewServeCommand("spicedb", config)
+			require.NoError(t, RegisterRootFlags(cmd))
+			require.NoError(t, RegisterServeFlags(cmd, config))
+			cmd.SetArgs(append([]string{"--grpc-preshared-key", "some_key"}, tc.args...))
+
+			// Run the real PreRunE so values from the environment are synced
+			// onto the flags, but stop before the server is built.
+			var validateErr error
+			cmd.RunE = func(cmd *cobra.Command, args []string) error {
+				validateErr = validateMetricsFlags(cmd.Flags())
+				return nil
+			}
+			require.NoError(t, cmd.Execute())
+
+			if tc.wantErr {
+				require.ErrorContains(t, validateErr, "cannot both be set")
+			} else {
+				require.NoError(t, validateErr)
+			}
+		})
+	}
+}
