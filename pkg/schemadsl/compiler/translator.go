@@ -874,13 +874,13 @@ func (itctx *importResolutionContext) translateImports(root *dslNode, locallyVis
 				return err
 			}
 
-			if err := validateFilepath(importPath, topLevelNode, itctx.mapper); err != nil {
+			filePath := path.Join(itctx.sourcePrefix, importPath)
+			if err := validateFilepath(importPath, filePath, topLevelNode, itctx.mapper); err != nil {
 				return err
 			}
 			if itctx.sourceFS == nil {
 				return errors.New("import statement found but no source filesystem was configured for compilation")
 			}
-			filePath := path.Join(itctx.sourcePrefix, importPath)
 
 			newSourcePrefix := path.Dir(filePath)
 
