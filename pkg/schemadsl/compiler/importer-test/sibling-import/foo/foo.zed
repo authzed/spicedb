@@ -1,0 +1,8 @@
+use import
+
+import "../bar/bar.zed"
+
+definition foo {
+  relation viewer: user
+  permission view = viewer
+}
