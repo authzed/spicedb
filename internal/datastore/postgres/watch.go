@@ -220,10 +220,14 @@ func mergeWatchRevisions(current postgresRevision, newTxns []postgresRevision) p
 		optionalTxID:                  lastTxn.optionalTxID,
 		optionalInexactNanosTimestamp: lastTxn.optionalInexactNanosTimestamp,
 	}
-	// A checkpoint made from multiple transactions has no single commit record
-	// that proves the whole snapshot is present on a standby. Use the inline
-	// replica guard for reads at this revision.
-	if len(newTxns) > 1 {
+	// A standby that has replayed lastTxn's commit holds everything its own
+	// snapshot sees, because those transactions committed before lastTxn
+	// started. Nothing proves the same for transactions only the current
+	// snapshot or another transaction in this poll saw: their commit records
+	// can follow lastTxn's in the WAL even when they became visible on the
+	// primary first. When the checkpoint sees more than lastTxn's own snapshot,
+	// use the inline replica guard for reads at this revision.
+	if len(newTxns) > 1 || !seen.Equal(lastTxn.snapshot) {
 		merged.optionalTxID = xid8{}
 	}
 	return merged
