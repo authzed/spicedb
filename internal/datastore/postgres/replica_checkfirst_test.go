@@ -230,7 +230,9 @@ func TestMergedWatchCheckpointRejectsStandbyMissingAnEarlierXid(t *testing.T) {
 	require.Less(t, lateXid, earlyXid)
 	// This is the order watch uses when the two commit timestamps tie: xid
 	// breaks the tie, so the retained xid belongs to the earlier commit.
-	checkpoint := mergeWatchRevisions([]postgresRevision{
+	// The watch cursor before the poll sees neither transaction.
+	beforeBoth := postgresRevision{snapshot: snapshotFromText(ctx, t, primary, lateSnapshotText)}
+	checkpoint := mergeWatchRevisions(beforeBoth, []postgresRevision{
 		{snapshot: snapshotFromText(ctx, t, primary, lateSnapshotText).markComplete(lateXid), optionalTxID: NewXid8(lateXid)},
 		{snapshot: snapshotFromText(ctx, t, primary, earlySnapshotText).markComplete(earlyXid), optionalTxID: NewXid8(earlyXid)},
 	})
