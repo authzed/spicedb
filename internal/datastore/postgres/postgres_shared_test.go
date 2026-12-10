@@ -28,10 +28,14 @@ import (
 	"github.com/authzed/spicedb/internal/datastore/proxy/indexcheck"
 	"github.com/authzed/spicedb/internal/testfixtures"
 	testdatastore "github.com/authzed/spicedb/internal/testserver/datastore"
+	"github.com/authzed/spicedb/pkg/datalayer"
 	"github.com/authzed/spicedb/pkg/datastore"
 	"github.com/authzed/spicedb/pkg/datastore/options"
 	"github.com/authzed/spicedb/pkg/datastore/test"
 	"github.com/authzed/spicedb/pkg/namespace"
+	core "github.com/authzed/spicedb/pkg/proto/core/v1"
+	"github.com/authzed/spicedb/pkg/schemadsl/compiler"
+	"github.com/authzed/spicedb/pkg/schemadsl/generator"
 	"github.com/authzed/spicedb/pkg/tuple"
 )
 
@@ -223,6 +227,16 @@ func testPostgresDatastore(t *testing.T, config postgresTestConfig) {
 			t.Run("OverlappingRevisionWatch", createDatastoreTest(
 				b,
 				OverlappingRevisionWatchTest,
+				RevisionQuantization(0),
+				GCWindow(1*time.Millisecond),
+				GCInterval(disableBackgroundGC),
+				WatchBufferLength(50),
+				MigrationPhase(config.migrationPhase),
+			))
+
+			t.Run("StoredSchemaWriteConcurrentWithWatchStart", createDatastoreTest(
+				b,
+				StoredSchemaWriteConcurrentWithWatchStartTest,
 				RevisionQuantization(0),
 				GCWindow(1*time.Millisecond),
 				GCInterval(disableBackgroundGC),
@@ -1485,6 +1499,108 @@ func LongTransactionWatchTest(t *testing.T, ds datastore.Datastore) {
 		case <-time.After(1 * time.Second):
 			require.Equal(map[string]int{"short": 1, "long": 1}, delivered)
 			return
+		}
+	}
+}
+
+// StoredSchemaWriteConcurrentWithWatchStartTest starts a watch, in a schema mode
+// that reads the unified stored schema, from a revision taken while a schema write
+// is still in progress, and checks the write is reported once it commits.
+// Postgres records a write's revision from the snapshot it starts with, so a
+// write that commits before the starting revision is taken, but after the schema
+// write began, makes the two revisions concurrent: neither is greater.
+func StoredSchemaWriteConcurrentWithWatchStartTest(t *testing.T, ds datastore.Datastore) {
+	ctx := t.Context()
+	dl := datalayer.NewDataLayer(ds, datalayer.WithSchemaMode(datalayer.SchemaModeReadNewWriteNew))
+
+	writeSchema := func(ctx context.Context, rwt datalayer.ReadWriteTransaction, defs ...*core.NamespaceDefinition) error {
+		schemaDefs := make([]datastore.SchemaDefinition, 0, len(defs))
+		compilerDefs := make([]compiler.SchemaDefinition, 0, len(defs))
+		for _, def := range defs {
+			schemaDefs = append(schemaDefs, def)
+			compilerDefs = append(compilerDefs, def)
+		}
+		schemaText, _, err := generator.GenerateSchema(ctx, compilerDefs)
+		if err != nil {
+			return err
+		}
+		_, err = rwt.WriteSchema(ctx, schemaDefs, schemaText, nil)
+		return err
+	}
+
+	user := namespace.Namespace("user")
+	document := namespace.Namespace("document", namespace.MustRelation("viewer", nil, namespace.AllowedRelation("user", "...")))
+
+	_, err := dl.ReadWriteTx(ctx, func(ctx context.Context, rwt datalayer.ReadWriteTransaction) error {
+		return writeSchema(ctx, rwt, user)
+	})
+	require.NoError(t, err)
+
+	// Hold a schema write open. Retries are off: a retry would start over from a
+	// snapshot that sees the writes below.
+	written := make(chan struct{})
+	release := make(chan struct{})
+	type result struct {
+		rev datastore.Revision
+		err error
+	}
+	schemaWrite := make(chan result, 1)
+	go func() {
+		rev, err := dl.ReadWriteTx(ctx, func(ctx context.Context, rwt datalayer.ReadWriteTransaction) error {
+			if err := writeSchema(ctx, rwt, user, document); err != nil {
+				return err
+			}
+			close(written)
+			<-release
+			return nil
+		}, options.WithDisableRetries(true))
+		schemaWrite <- result{rev, err}
+	}()
+
+	select {
+	case <-written:
+	case res := <-schemaWrite:
+		require.NoError(t, res.err)
+		require.FailNow(t, "schema write committed before it was released")
+	}
+
+	// A write that starts and commits while the schema write is in progress.
+	_, err = ds.ReadWriteTx(ctx, func(ctx context.Context, rwt datastore.ReadWriteTransaction) error {
+		return rwt.WriteRelationships(ctx, []tuple.RelationshipUpdate{
+			tuple.Touch(tuple.MustParse("document:doc1#viewer@user:alice")),
+		})
+	})
+	require.NoError(t, err)
+
+	head, err := ds.HeadRevision(ctx)
+	require.NoError(t, err)
+	start := head.Revision
+
+	close(release)
+	res := <-schemaWrite
+	require.NoError(t, res.err)
+
+	require.False(t, res.rev.Equal(start), "the scenario needs a schema write concurrent with the starting revision")
+	require.False(t, res.rev.GreaterThan(start), "the scenario needs a schema write concurrent with the starting revision")
+	require.False(t, res.rev.LessThan(start), "the scenario needs a schema write concurrent with the starting revision")
+
+	watchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	changes, errs := dl.Watch(watchCtx, start, datastore.WatchOptions{Content: datastore.WatchSchema})
+	for {
+		select {
+		case change, ok := <-changes:
+			require.True(t, ok, "watch ended without reporting the schema write")
+			for _, def := range change.ChangedDefinitions {
+				if def.GetName() == "document" {
+					return
+				}
+			}
+		case err := <-errs:
+			require.NoError(t, err)
+			require.FailNow(t, "watch ended without reporting the schema write")
+		case <-watchCtx.Done():
+			require.FailNow(t, "the schema write concurrent with the starting revision was not reported")
 		}
 	}
 }
