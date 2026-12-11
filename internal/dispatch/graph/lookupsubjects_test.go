@@ -1057,6 +1057,101 @@ func TestLookupSubjectsOverSchema(t *testing.T) {
 			RR("user", "..."),
 			sharedGroupExpected,
 		},
+		{
+			// Regression (wrong authorization decision): a `permission = rel.all(x)` arrow is
+			// dispatched with 2+ resource IDs (the normal nested-dispatch case, here reached through
+			// `collection.viewall = docs->view`). Each resource's subjects MUST be gated by ONLY that
+			// resource's own arrow-edge caveat. doc1's parent edge is caveated; doc2's is NOT, so
+			// bob (a viewer only via doc2->f2) is UNCONDITIONAL. Before the fix a single request-scoped
+			// caveat accumulated doc1's `somecaveat` and stamped it onto bob too, so a client evaluating
+			// the condition false would silently drop bob — a real viewer wrongly denied.
+			"intersection arrow caveat is per-resource across nested dispatch",
+			`definition user {}
+
+			caveat somecaveat(somecondition int) {
+				somecondition == 42
+			}
+
+			definition folder {
+				relation viewer: user
+				permission view = viewer
+			}
+
+			definition document {
+				relation parent: folder with somecaveat
+				permission view = parent.all(view)
+			}
+
+			definition collection {
+				relation docs: document
+				permission viewall = docs->view
+			}`,
+			[]tuple.Relationship{
+				tuple.MustParse("folder:f1#viewer@user:alice"),
+				tuple.MustParse("folder:f2#viewer@user:bob"),
+				tuple.MustWithCaveat(tuple.MustParse("document:doc1#parent@folder:f1"), "somecaveat"),
+				tuple.MustParse("document:doc2#parent@folder:f2"),
+				tuple.MustParse("collection:c1#docs@document:doc1"),
+				tuple.MustParse("collection:c1#docs@document:doc2"),
+			},
+			ONR("collection", "c1", "viewall"),
+			RR("user", "..."),
+			[]*v1.FoundSubject{
+				{
+					SubjectId:        "alice",
+					CaveatExpression: caveatexpr("somecaveat"),
+				},
+				{
+					SubjectId: "bob",
+				},
+			},
+		},
+		{
+			// Mirror of the case above: the caveat is on the OTHER resource's edge (doc2, not
+			// doc1). The per-resource fix is symmetric — resource order and which edge is caveated
+			// must not matter. Here alice (viewer only via doc1's UNcaveated edge) is unconditional
+			// and bob (via doc2's caveated edge) is conditional.
+			"intersection arrow caveat is per-resource (mirror: caveat on the other edge)",
+			`definition user {}
+
+			caveat somecaveat(somecondition int) {
+				somecondition == 42
+			}
+
+			definition folder {
+				relation viewer: user
+				permission view = viewer
+			}
+
+			definition document {
+				relation parent: folder with somecaveat
+				permission view = parent.all(view)
+			}
+
+			definition collection {
+				relation docs: document
+				permission viewall = docs->view
+			}`,
+			[]tuple.Relationship{
+				tuple.MustParse("folder:f1#viewer@user:alice"),
+				tuple.MustParse("folder:f2#viewer@user:bob"),
+				tuple.MustParse("document:doc1#parent@folder:f1"),
+				tuple.MustWithCaveat(tuple.MustParse("document:doc2#parent@folder:f2"), "somecaveat"),
+				tuple.MustParse("collection:c1#docs@document:doc1"),
+				tuple.MustParse("collection:c1#docs@document:doc2"),
+			},
+			ONR("collection", "c1", "viewall"),
+			RR("user", "..."),
+			[]*v1.FoundSubject{
+				{
+					SubjectId: "alice",
+				},
+				{
+					SubjectId:        "bob",
+					CaveatExpression: caveatexpr("somecaveat"),
+				},
+			},
+		},
 	}
 
 	for _, tc := range testCases {
@@ -1100,4 +1195,85 @@ func TestLookupSubjectsOverSchema(t *testing.T) {
 			itestutil.RequireEquivalentSets(t, tc.expected, results)
 		})
 	}
+}
+
+// TestLookupSubjectsIntersectionArrowCaveatIsPerResource drives the REAL dispatcher straight at the
+// intersection-arrow path (lookupViaIntersectionTupleToUserset) with a single DispatchLookupSubjects
+// carrying 2 resource IDs — the exact shape a nested dispatch produces. doc1's `parent` edge is
+// caveated; doc2's is NOT. The caveat gates doc1's arrow edge ONLY, so bob (a viewer solely through
+// doc2) MUST come back UNCONDITIONAL. Asserting per resource ID (not the flattened union) proves the
+// fix at the function boundary: before it, the shared request-scoped caveat leaked `somecaveat` onto
+// doc2's subject and bob was wrongly marked conditional.
+func TestLookupSubjectsIntersectionArrowCaveatIsPerResource(t *testing.T) {
+	require := require.New(t)
+
+	dispatcher, err := NewLocalOnlyDispatcher(MustNewDefaultDispatcherParametersForTesting())
+	require.NoError(err)
+	t.Cleanup(func() {
+		dispatcher.Close()
+	})
+
+	ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, 0, memdb.DisableGC)
+	require.NoError(err)
+
+	schema := `definition user {}
+
+	caveat somecaveat(somecondition int) {
+		somecondition == 42
+	}
+
+	definition folder {
+		relation viewer: user
+		permission view = viewer
+	}
+
+	definition document {
+		relation parent: folder with somecaveat
+		permission view = parent.all(view)
+	}`
+
+	rels := []tuple.Relationship{
+		tuple.MustParse("folder:f1#viewer@user:alice"),
+		tuple.MustParse("folder:f2#viewer@user:bob"),
+		tuple.MustWithCaveat(tuple.MustParse("document:doc1#parent@folder:f1"), "somecaveat"),
+		tuple.MustParse("document:doc2#parent@folder:f2"),
+	}
+
+	ds, revision := testfixtures.DatastoreFromSchemaAndTestRelationships(t, ds, schema, rels)
+
+	ctx := datalayer.ContextWithHandle(t.Context())
+	require.NoError(datalayer.SetInContext(ctx, datalayer.NewDataLayer(ds)))
+
+	stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupSubjectsResponse](ctx)
+	err = dispatcher.DispatchLookupSubjects(&v1.DispatchLookupSubjectsRequest{
+		ResourceRelation: RR("document", "view").ToCoreRR(),
+		ResourceIds:      []string{"doc1", "doc2"},
+		SubjectRelation:  RR("user", "...").ToCoreRR(),
+		Metadata: &v1.ResolverMeta{
+			AtRevision:     revision.String(),
+			DepthRemaining: 50,
+			SchemaHash:     []byte(datalayer.NoSchemaHashForTesting),
+		},
+	}, stream)
+	require.NoError(err)
+
+	byResource := map[string][]*v1.FoundSubject{}
+	for _, streamResult := range stream.Results() {
+		for resourceID, foundSubjects := range streamResult.FoundSubjectsByResourceId {
+			byResource[resourceID] = append(byResource[resourceID], foundSubjects.FoundSubjects...)
+		}
+	}
+
+	// doc1: alice, gated by somecaveat — the edge that actually carries the caveat.
+	itestutil.RequireEquivalentSets(t, []*v1.FoundSubject{
+		{SubjectId: "alice", CaveatExpression: caveatexpr("somecaveat")},
+	}, byResource["doc1"])
+
+	// doc2: bob, UNCONDITIONAL. This is the assertion that fails on the unfixed code, where the
+	// shared caveat wrongly stamped somecaveat onto bob.
+	require.Len(byResource["doc2"], 1, "expected exactly one subject for doc2, got %v", byResource["doc2"])
+	require.Equal("bob", byResource["doc2"][0].SubjectId)
+	require.Nil(byResource["doc2"][0].CaveatExpression,
+		"bob is an unconditional viewer via doc2's uncaveated parent edge; got leaked caveat %v",
+		byResource["doc2"][0].CaveatExpression)
 }
