@@ -88,18 +88,21 @@ func DefaultPreRunE(programName string) cobrautil.CobraRunFunc {
 
 // MetricsHandler sets up an HTTP server that handles serving Prometheus
 // metrics and, depending on c.MetricsMode, the pprof and debug endpoints.
-// A nil Config serves every endpoint, as MetricsModeAll does.
+// A nil Config serves every endpoint, as MetricsModeAll does. A MetricsMode
+// that does not parse serves metrics only, as MetricsModeMetrics does.
 func MetricsHandler(telemetryRegistry *prometheus.Registry, c *Config) http.Handler {
 	mux := http.NewServeMux()
 
 	mode := MetricsModeAll
 	if c != nil {
-		// Complete validates the mode before building the handler, so an
-		// invalid value here can only come from a direct caller; fall back
-		// to the default for those.
-		if parsed, err := ParseMetricsMode(c.MetricsMode); err == nil {
-			mode = parsed
+		parsed, err := ParseMetricsMode(c.MetricsMode)
+		if err != nil {
+			// Complete rejects invalid modes before building the handler, so
+			// this only affects direct callers. Fail closed: a typo must not
+			// expose the profiling or config endpoints.
+			parsed = MetricsModeMetrics
 		}
+		mode = parsed
 	}
 
 	// TODO(miparnisari): use a custom registry instead of the default one!

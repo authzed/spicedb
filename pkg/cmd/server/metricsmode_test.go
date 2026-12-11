@@ -83,6 +83,26 @@ func TestMetricsHandlerNilConfigServesEverything(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 }
 
+func TestMetricsHandlerInvalidModeFailsClosed(t *testing.T) {
+	for _, mode := range []string{"metric", "pprof", "All", "true"} {
+		t.Run(mode, func(t *testing.T) {
+			c := NewConfigWithOptionsAndDefaults(WithMetricsMode(mode))
+			handler := MetricsHandler(nil, c)
+
+			status := func(path string) int {
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+				return rec.Code
+			}
+
+			require.NotEqual(t, http.StatusNotFound, status("/metrics"))
+			require.Equal(t, http.StatusNotFound, status("/debug/pprof/"))
+			require.Equal(t, http.StatusNotFound, status("/debug/fgprof"))
+			require.Equal(t, http.StatusNotFound, status("/debug/config"))
+		})
+	}
+}
+
 func TestCompleteMetricsMode(t *testing.T) {
 	tcs := []struct {
 		name         string
