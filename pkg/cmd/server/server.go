@@ -161,7 +161,8 @@ type Config struct {
 	MismatchZedTokenBehavior            string        `debugmap:"visible" default:"full-consistency"`
 
 	// Additional Services
-	MetricsAPI util.HTTPServerConfig `debugmap:"visible"`
+	MetricsAPI  util.HTTPServerConfig `debugmap:"visible"`
+	MetricsMode string                `debugmap:"visible" default:"all"`
 
 	// Middleware for grpc API
 	UnaryMiddlewareModification     []MiddlewareModification[grpc.UnaryServerInterceptor]  `debugmap:"hidden"`
@@ -257,6 +258,11 @@ func (c *Config) complete(ctx context.Context) (*completedServerConfig, error) {
 	}()
 
 	err = c.handleGrpcAuthn(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	metricsMode, err := ParseMetricsMode(c.MetricsMode)
 	if err != nil {
 		return nil, err
 	}
@@ -682,7 +688,12 @@ func (c *Config) complete(ctx context.Context) (*completedServerConfig, error) {
 		}
 	}
 
-	metricsServer, err := c.MetricsAPI.Complete(zerolog.InfoLevel, MetricsHandler(telemetryRegistry, c))
+	metricsAPI := c.MetricsAPI
+	if metricsMode == MetricsModeDisabled {
+		metricsAPI.HTTPEnabled = false
+	}
+
+	metricsServer, err := metricsAPI.Complete(zerolog.InfoLevel, MetricsHandler(telemetryRegistry, c))
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize metrics server: %w", err)
 	}

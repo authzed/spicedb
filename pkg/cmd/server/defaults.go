@@ -87,9 +87,23 @@ func DefaultPreRunE(programName string) cobrautil.CobraRunFunc {
 }
 
 // MetricsHandler sets up an HTTP server that handles serving Prometheus
-// metrics and pprof endpoints.
+// metrics and, depending on c.MetricsMode, the pprof and debug endpoints.
+// A nil Config serves every endpoint, as MetricsModeAll does. A MetricsMode
+// that does not parse serves metrics only, as MetricsModeMetrics does.
 func MetricsHandler(telemetryRegistry *prometheus.Registry, c *Config) http.Handler {
 	mux := http.NewServeMux()
+
+	mode := MetricsModeAll
+	if c != nil {
+		parsed, err := ParseMetricsMode(c.MetricsMode)
+		if err != nil {
+			// Complete rejects invalid modes before building the handler, so
+			// this only affects direct callers. Fail closed: a typo must not
+			// expose the profiling or config endpoints.
+			parsed = MetricsModeMetrics
+		}
+		mode = parsed
+	}
 
 	// TODO(miparnisari): use a custom registry instead of the default one!
 	gatherer := prometheus.DefaultGatherer
@@ -107,29 +121,34 @@ func MetricsHandler(telemetryRegistry *prometheus.Registry, c *Config) http.Hand
 		mux.Handle("/telemetry", promhttp.HandlerFor(telemetryRegistry, promhttp.HandlerOpts{}))
 	}
 
-	mux.HandleFunc("/debug/pprof/", pprof.Index)
-	mux.Handle("/debug/fgprof", fgprof.Handler())
-	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
-	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
-	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
-	mux.HandleFunc("/debug/pprof/cmdline", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprintf(w, "This profile type has been disabled to avoid leaking private command-line arguments")
-	})
-	mux.HandleFunc("/debug/config", func(w http.ResponseWriter, r *http.Request) {
-		if c == nil {
+	if mode.servesPprof() {
+		mux.HandleFunc("/debug/pprof/", pprof.Index)
+		mux.Handle("/debug/fgprof", fgprof.Handler())
+		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+		mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+		mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+		mux.HandleFunc("/debug/pprof/cmdline", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
-			return
-		}
+			fmt.Fprintf(w, "This profile type has been disabled to avoid leaking private command-line arguments")
+		})
+	}
 
-		json, err := json.MarshalIndent(c.DebugMap(), "", "  ")
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
+	if mode.servesDebugConfig() {
+		mux.HandleFunc("/debug/config", func(w http.ResponseWriter, r *http.Request) {
+			if c == nil {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 
-		fmt.Fprintf(w, "%s", string(json))
-	})
+			json, err := json.MarshalIndent(c.DebugMap(), "", "  ")
+			if err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+
+			fmt.Fprintf(w, "%s", string(json))
+		})
+	}
 
 	return mux
 }

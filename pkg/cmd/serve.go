@@ -10,6 +10,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/jzelinskie/cobrautil/v2"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/authzed/spicedb/internal/telemetry"
 	"github.com/authzed/spicedb/pkg/cmd/datastore"
@@ -242,6 +243,8 @@ func RegisterServeFlags(cmd *cobra.Command, config *server.Config) error {
 	metricsFlags := nfs.FlagSet(BoldBlue("Metrics & Profiling"))
 	// Flags for metrics
 	util.RegisterHTTPServerFlags(metricsFlags, &config.MetricsAPI, "metrics", "metrics", ":9090", true)
+	metricsFlags.StringVar(&config.MetricsMode, metricsModeFlag, string(server.MetricsModeAll),
+		"which endpoints the metrics server exposes: all (metrics, pprof/fgprof profiling and /debug/config), metrics (metrics only), metrics-and-pprof (metrics and profiling, no /debug/config) or disabled (no metrics server). Cannot be combined with an explicitly set --"+metricsEnabledFlag)
 	runtime.RegisterFlags(metricsFlags)
 
 	telemetryFlags := nfs.FlagSet(BoldBlue("Telemetry"))
@@ -275,6 +278,10 @@ func NewServeCommand(programName string, config *server.Config) *cobra.Command {
 		Long:    "start a SpiceDB server",
 		PreRunE: server.DefaultPreRunE(programName),
 		RunE: termination.PublishError(func(cmd *cobra.Command, args []string) error {
+			if err := validateMetricsFlags(cmd.Flags()); err != nil {
+				return err
+			}
+
 			srv, err := config.Complete(cmd.Context())
 			if err != nil {
 				return err
@@ -286,4 +293,22 @@ func NewServeCommand(programName string, config *server.Config) *cobra.Command {
 		}),
 		Example: server.ServeExample(programName),
 	}
+}
+
+const (
+	metricsModeFlag    = "metrics-mode"
+	metricsEnabledFlag = "metrics-enabled"
+)
+
+// validateMetricsFlags rejects --metrics-mode combined with an explicitly set
+// --metrics-enabled, since both decide whether the metrics server runs and a
+// combination such as --metrics-enabled=false --metrics-mode=metrics is
+// ambiguous. Values from environment variables or a config file count as
+// explicitly set, because they are synced onto the flags before RunE.
+func validateMetricsFlags(flags *pflag.FlagSet) error {
+	if flags.Changed(metricsModeFlag) && flags.Changed(metricsEnabledFlag) {
+		return fmt.Errorf("--%s and --%s cannot both be set; use --%s=disabled to turn off the metrics server",
+			metricsModeFlag, metricsEnabledFlag, metricsModeFlag)
+	}
+	return nil
 }
