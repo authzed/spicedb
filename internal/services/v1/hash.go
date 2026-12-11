@@ -47,13 +47,14 @@ func computeReadRelationshipsRequestHash(req *v1.ReadRelationshipsRequest) (stri
 	}
 
 	return computeCallHash("v1.readrelationships", req.Consistency, map[string]any{
-		"filter-resource-type": req.RelationshipFilter.ResourceType,
-		"filter-relation":      req.RelationshipFilter.OptionalRelation,
-		"filter-resource-id":   req.RelationshipFilter.OptionalResourceId,
-		"subject-type":         osf.SubjectType,
-		"subject-relation":     srf,
-		"subject-resource-id":  osf.OptionalSubjectId,
-		"limit":                req.OptionalLimit,
+		"filter-resource-type":      req.RelationshipFilter.ResourceType,
+		"filter-relation":           req.RelationshipFilter.OptionalRelation,
+		"filter-resource-id":        req.RelationshipFilter.OptionalResourceId,
+		"filter-resource-id-prefix": req.RelationshipFilter.OptionalResourceIdPrefix,
+		"subject-type":              osf.SubjectType,
+		"subject-relation":          srf,
+		"subject-resource-id":       osf.OptionalSubjectId,
+		"limit":                     req.OptionalLimit,
 	})
 }
 

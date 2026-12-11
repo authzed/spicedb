@@ -255,6 +255,32 @@ func TestMarkInProgress(t *testing.T) {
 	}
 }
 
+func TestMarkCompleteFrom(t *testing.T) {
+	testCases := []struct {
+		lhs      pgSnapshot
+		rhs      pgSnapshot
+		expected pgSnapshot
+	}{
+		{snap(5, 5), snap(5, 5), snap(5, 5)},
+		{snap(5, 5), snap(7, 7), snap(7, 7)},
+		{snap(5, 8, 5, 7), snap(5, 8, 5, 6), snap(5, 8, 5)},
+		{snap(5, 8, 6), snap(4, 6, 4), snap(6, 8, 6)},
+		{snap(5, 8, 6), snap(4, 10, 4, 6, 9), snap(6, 10, 6, 9)},
+		// The case the Watch fix is for: the cursor sees the short transaction 7 as
+		// complete, and the long transaction 6, read next, does not see 7. The result keeps
+		// 7 complete and adds 6.
+		{snap(6, 8, 6), snap(7, 7), snap(8, 8)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(fmt.Sprintf("%s|%s=>%s", tc.lhs, tc.rhs, tc.expected), func(t *testing.T) {
+			require := require.New(t)
+			require.Equal(tc.expected, tc.lhs.markCompleteFrom(tc.rhs))
+			require.Equal(tc.expected, tc.rhs.markCompleteFrom(tc.lhs))
+		})
+	}
+}
+
 func snap(xmin, xmax uint64, xips ...uint64) pgSnapshot {
 	return pgSnapshot{
 		xmin, xmax, xips,

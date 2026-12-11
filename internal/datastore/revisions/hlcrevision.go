@@ -10,6 +10,7 @@ import (
 
 	"github.com/ccoveille/go-safecast/v2"
 	"github.com/shopspring/decimal"
+	"google.golang.org/grpc/codes"
 
 	"github.com/authzed/spicedb/pkg/datastore"
 	"github.com/authzed/spicedb/pkg/spiceerrors"
@@ -20,7 +21,27 @@ var zeroHLC = HLCRevision{}
 // NOTE: This *must* match the length defined in CRDB or the implementation below will break.
 const logicalClockLength = 10
 
-var logicalClockOffset = uint32(math.Pow10(logicalClockLength + 1))
+// logicalClockOffset is the fixed bias added to a parsed logical clock before it is stored in
+// HLCRevision.logicalclock, and subtracted back by String() and InexactFloat64(). It is added to
+// EVERY logical clock, so it cancels out of all comparisons and of the String() round trip for
+// valid revisions.
+//
+// Its value is load-bearing and MUST NOT change: it is baked into durable HLC sort keys as their
+// last four bytes (0x48 0x76 0xe8 0x00, pinned by TestHLCSortKeyEncodingIsStable) and into every
+// ZedToken already emitted. Changing it would reinterpret stored sort keys and tokens.
+//
+// History: this was written as uint32(math.Pow10(logicalClockLength + 1)), i.e. uint32(1e11). 1e11
+// does NOT fit a uint32 (max 4294967295), so Go truncated it at build time to 1e11 mod 2^32 =
+// 1215752192. The HLCRevision doc comment intends an 11-digit sentinel, but an 11-digit sentinel
+// cannot fit a uint32 at ALL. The value is now written out explicitly so the real stored offset is
+// visible and no longer depends on silent overflow; widening the stored clock to fit the full
+// sentinel is the uint64 follow-up noted in parseHLCRevisionString, NOT this change.
+const logicalClockOffset uint32 = 1215752192
+
+// maxLogicalClock is the largest logical clock a revision string may carry. parseHLCRevisionString
+// stores logicalClockOffset + logicalClock in a uint32, so any larger logical clock would overflow
+// that uint32; such values are rejected as invalid input rather than wrapped or treated as a bug.
+const maxLogicalClock = uint64(math.MaxUint32) - uint64(logicalClockOffset)
 
 // hlcSortKeyLength is the width of an HLC sort key: 8 bytes of wall time, then 4 of logical clock.
 const hlcSortKeyLength = 12
@@ -34,6 +55,17 @@ type HLCRevision struct {
 	logicalclock uint32
 }
 
+// invalidRevisionStringErr returns the error for a revision string that fails to parse. These
+// strings arrive only from clients, so a parse failure is malformed input and maps to
+// InvalidArgument. It MUST be a status error, not a bare fmt.Errorf: the cursor path (pkg/cursor)
+// wraps the result with %w and no code, so a bare error would surface to the client as a 500.
+func invalidRevisionStringErr(revisionStr string) error {
+	return spiceerrors.WithCodeAndDetailsAsError(
+		fmt.Errorf("invalid revision string: %q", revisionStr),
+		codes.InvalidArgument,
+	)
+}
+
 // parseHLCRevisionString parses a string into a hybrid logical clock revision.
 func parseHLCRevisionString(revisionStr string) (datastore.Revision, error) {
 	pieces := strings.Split(revisionStr, ".")
@@ -41,34 +73,51 @@ func parseHLCRevisionString(revisionStr string) (datastore.Revision, error) {
 		// If there is no decimal point, assume the revision is a timestamp.
 		timestamp, err := strconv.ParseInt(pieces[0], 10, 64)
 		if err != nil {
-			return datastore.NoRevision, fmt.Errorf("invalid revision string: %q", revisionStr)
+			return datastore.NoRevision, invalidRevisionStringErr(revisionStr)
 		}
 		return HLCRevision{timestamp, logicalClockOffset}, nil
 	}
 
 	if len(pieces) != 2 {
-		return datastore.NoRevision, fmt.Errorf("invalid revision string: %q", revisionStr)
+		return datastore.NoRevision, invalidRevisionStringErr(revisionStr)
 	}
 
 	timestamp, err := strconv.ParseInt(pieces[0], 10, 64)
 	if err != nil {
-		return datastore.NoRevision, fmt.Errorf("invalid revision string: %q", revisionStr)
+		return datastore.NoRevision, invalidRevisionStringErr(revisionStr)
 	}
 
+	// A fraction wider than the CRDB contract (logicalClockLength digits) is malformed client input,
+	// so it returns InvalidArgument. Genuine invariant violations still use MustBugf (see the
+	// safecast below).
 	if len(pieces[1]) > logicalClockLength {
-		return datastore.NoRevision, spiceerrors.MustBugf("invalid revision string due to unexpected logical clock size (%d): %q", len(pieces[1]), revisionStr)
+		return datastore.NoRevision, invalidRevisionStringErr(revisionStr)
 	}
 
 	paddedLogicalClockStr := pieces[1] + strings.Repeat("0", logicalClockLength-len(pieces[1]))
 	logicalclock, err := strconv.ParseUint(paddedLogicalClockStr, 10, 64)
 	if err != nil {
-		return datastore.NoRevision, fmt.Errorf("invalid revision string: %q", revisionStr)
+		return datastore.NoRevision, invalidRevisionStringErr(revisionStr)
 	}
 
-	if logicalclock > math.MaxUint32 {
-		return datastore.NoRevision, spiceerrors.MustBugf("received logical lock that exceeds MaxUint32 (%d > %d): revision %q", logicalclock, math.MaxUint32, revisionStr)
+	// Reject logical clocks that do not fit the stored representation: the parser adds
+	// logicalClockOffset and keeps the sum in a uint32 (HLCRevision.logicalclock), so a logical clock
+	// above maxLogicalClock would overflow that uint32. This is malformed client input, so it returns
+	// InvalidArgument.
+	//
+	// Known limitation: the CRDB contract allows a logicalClockLength-digit fraction (up to
+	// 9999999999), which does not fit a uint32 even without the offset. Real CRDB logical clocks are
+	// small per-nanosecond counters far inside maxLogicalClock, so no valid revision is rejected.
+	// Accepting the full range needs HLCRevision.logicalclock widened to uint64, which changes the
+	// durable sort-key width (hlcSortKeyLength) and the pinned bytes in TestHLCSortKeyEncodingIsStable
+	// — a deliberate follow-up, not this change.
+	if logicalclock > maxLogicalClock {
+		return datastore.NoRevision, invalidRevisionStringErr(revisionStr)
 	}
 
+	// Safe by the guard above: logicalclock <= maxLogicalClock < MaxUint32, so the cast cannot fail
+	// and uintLogicalClock + logicalClockOffset cannot overflow a uint32. A failure HERE would be a
+	// genuine invariant violation, so MustBugf (not an input error) is correct at this site.
 	uintLogicalClock, err := safecast.Convert[uint32](logicalclock)
 	if err != nil {
 		return datastore.NoRevision, spiceerrors.MustBugf("could not cast logicalclock to uint32: %v", err)

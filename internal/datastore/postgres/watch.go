@@ -172,18 +172,23 @@ func (pgd *pgDatastore) Watch(
 					}
 				}
 
-				// In order to make progress, we need to ensure that any seen transactions here are
-				// marked as done in the revision given back to Postgres on the next iteration. We pick
-				// the *last* transaction to start, as it should encompass all completed transactions
-				// except those running concurrently, which is handled by calling markComplete on the other
-				// transactions.
-				currentTxn = newTxns[len(newTxns)-1]
+				// The next poll starts from a snapshot that sees every transaction delivered so far.
+				// It combines:
+				// - the current snapshot. The snapshot of a transaction read in this poll may not
+				//   see a shorter transaction that started after it and was delivered by an
+				//   earlier poll: restarting from it would deliver that transaction again.
+				// - the snapshot of each transaction read in this poll, which sees that
+				//   transaction as complete. It sees only transactions that committed before that
+				//   transaction started, and this poll or an earlier one delivered them.
+				lastTxn := newTxns[len(newTxns)-1]
+				seen := currentTxn.snapshot
 				for _, newTx := range newTxns {
-					currentTxn = postgresRevision{
-						snapshot:                      currentTxn.snapshot.markComplete(newTx.optionalTxID.Uint64),
-						optionalTxID:                  currentTxn.optionalTxID,
-						optionalInexactNanosTimestamp: currentTxn.optionalInexactNanosTimestamp,
-					}
+					seen = seen.markCompleteFrom(newTx.snapshot)
+				}
+				currentTxn = postgresRevision{
+					snapshot:                      seen,
+					optionalTxID:                  lastTxn.optionalTxID,
+					optionalInexactNanosTimestamp: lastTxn.optionalInexactNanosTimestamp,
 				}
 
 				// If checkpoints were requested, output a checkpoint. While the Postgres datastore does not

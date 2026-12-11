@@ -26,6 +26,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/authzed/spicedb/internal/datastore/common"
 	crdbmigrations "github.com/authzed/spicedb/internal/datastore/crdb/migrations"
 	"github.com/authzed/spicedb/internal/datastore/crdb/pool"
 	"github.com/authzed/spicedb/internal/datastore/crdb/schema"
@@ -129,6 +130,80 @@ func TestCRDBDatastoreWithoutIntegrity(t *testing.T) {
 		GCWindow(retainAllRevisions),
 		WithAcquireTimeout(5*time.Second),
 	))
+
+	t.Run("TestResourceIDWithSubjectRelationPagination", createDatastoreTest(
+		b,
+		ResourceIDWithSubjectRelationPaginationTest,
+		WithAcquireTimeout(5*time.Second),
+	))
+}
+
+// ResourceIDWithSubjectRelationPaginationTest pages one relationship at a time through a
+// filter on a resource ID and a subject relation, without a resource relation, over
+// relationships whose resource and subject orders disagree, including a subject that appears
+// under two resource relations. The results must come back exactly once and in subject order,
+// the order in which earlier versions issued cursors for this filter.
+func ResourceIDWithSubjectRelationPaginationTest(t *testing.T, ds datastore.Datastore) {
+	ctx := t.Context()
+
+	expected := []string{
+		"org:acme#viewer@role:a#member",
+		"org:acme#admin@role:b#member",
+		"org:acme#member@role:m#member",
+		"org:acme#admin@role:z#member",
+		"org:acme#viewer@role:z#member",
+	}
+
+	rels := make([]tuple.Relationship, 0, len(expected)+2)
+	for _, rel := range expected {
+		rels = append(rels, tuple.MustParse(rel))
+	}
+	rels = append(rels,
+		tuple.MustParse("org:acme#admin@user:a"),
+		tuple.MustParse("org:other#admin@role:c#member"),
+	)
+
+	rev, err := common.WriteRelationships(ctx, ds, tuple.UpdateOperationCreate, rels...)
+	require.NoError(t, err)
+
+	filter := datastore.RelationshipsFilter{
+		OptionalResourceType: "org",
+		OptionalResourceIds:  []string{"acme"},
+		OptionalSubjectsSelectors: []datastore.SubjectsSelector{
+			{
+				OptionalSubjectType: "role",
+				RelationFilter:      datastore.SubjectRelationFilter{}.WithNonEllipsisRelation("member"),
+			},
+		},
+	}
+
+	readPage := func(after options.Cursor) []tuple.Relationship {
+		limit := uint64(1)
+		iter, err := ds.SnapshotReader(rev).QueryRelationships(ctx, filter,
+			options.WithSort(options.ChooseEfficient),
+			options.WithLimit(&limit),
+			options.WithAfter(after),
+			options.WithQueryShape(queryshape.Varying),
+		)
+		require.NoError(t, err)
+
+		var page []tuple.Relationship
+		for rel, err := range iter {
+			require.NoError(t, err)
+			page = append(page, rel)
+		}
+		return page
+	}
+
+	var after options.Cursor
+	for _, expectedRel := range expected {
+		page := readPage(after)
+		require.Len(t, page, 1)
+		require.Equal(t, expectedRel, tuple.MustString(page[0]))
+		after = options.ToCursor(page[0])
+	}
+
+	require.Empty(t, readPage(after))
 }
 
 type datastoreTestFunc func(t *testing.T, ds datastore.Datastore)
