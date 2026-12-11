@@ -1464,6 +1464,80 @@ func TestCheckPermissionOverSchema(t *testing.T) {
 	}
 }
 
+// TestCheckIntersectionArrowCaveatIsPerResource proves that an intersection-arrow permission
+// (`permission p = rel.all(subrel)`) scopes a tupleset-edge caveat to the resource it belongs to.
+// A single Check dispatch here carries two resource IDs: `clean` reaches the shared team through an
+// UNCAVEATED edge, `dirty` through a CAVEATED edge. `clean` must come back as a determined MEMBER
+// with no caveat; only `dirty` may be caveated. Before the fix, checkIntersectionTupleToUserset
+// collected the caveat for every resource sharing the subject, so `dirty`'s caveat leaked onto
+// `clean`, returning `clean` as CAVEATED_MEMBER — a wrong, over-restrictive result (a false caveat
+// then denies access that should be granted).
+func TestCheckIntersectionArrowCaveatIsPerResource(t *testing.T) {
+	require := require.New(t)
+
+	schema := `definition user {}
+
+	definition team {
+		relation direct_member: user
+		permission member = direct_member
+	}
+
+	caveat teamcaveat(teamparam int) {
+		teamparam == 1
+	}
+
+	definition resource {
+		relation team: team with teamcaveat
+		permission view_by_all = team.all(member)
+	}`
+
+	relationships := []tuple.Relationship{
+		tuple.MustParse("team:shared#direct_member@user:tom"),
+		tuple.MustParse("resource:clean#team@team:shared"),
+		tuple.MustParse(`resource:dirty#team@team:shared[teamcaveat:{"teamparam":1}]`),
+	}
+
+	dispatcher, err := NewLocalOnlyDispatcher(MustNewDefaultDispatcherParametersForTesting())
+	require.NoError(err)
+	t.Cleanup(func() {
+		dispatcher.Close()
+	})
+
+	ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, 0, memdb.DisableGC)
+	require.NoError(err)
+
+	ds, revision := testfixtures.DatastoreFromSchemaAndTestRelationships(t, ds, schema, relationships)
+
+	ctx := datalayer.ContextWithHandle(t.Context())
+	require.NoError(datalayer.SetInContext(ctx, datalayer.NewDataLayer(ds)))
+
+	// Dispatch a single Check carrying BOTH resource IDs, as a nested arrow or LookupResources does.
+	resp, err := dispatcher.DispatchCheck(ctx, &v1.DispatchCheckRequest{
+		ResourceRelation: RR("resource", "view_by_all").ToCoreRR(),
+		ResourceIds:      []string{"clean", "dirty"},
+		Subject:          ONR("user", "tom", "...").ToCoreONR(),
+		Metadata: &v1.ResolverMeta{
+			AtRevision:     revision.String(),
+			DepthRemaining: 50,
+			SchemaHash:     []byte(datalayer.NoSchemaHashForTesting),
+		},
+		ResultsSetting: v1.DispatchCheckRequest_REQUIRE_ALL_RESULTS,
+	})
+	require.NoError(err)
+
+	cleanResult := resp.ResultsByResourceId["clean"]
+	require.NotNil(cleanResult, "clean resource must be present in the results")
+	require.Equal(v1.ResourceCheckResult_MEMBER, cleanResult.Membership,
+		"clean reaches the team through an uncaveated edge; it must be a determined MEMBER, not caveated")
+	require.Empty(cleanResult.Expression, "clean must carry no caveat; got a leaked caveat expression")
+
+	dirtyResult := resp.ResultsByResourceId["dirty"]
+	require.NotNil(dirtyResult, "dirty resource must be present in the results")
+	require.Equal(v1.ResourceCheckResult_CAVEATED_MEMBER, dirtyResult.Membership,
+		"dirty reaches the team through a caveated edge; it must be caveated")
+	require.NotEmpty(dirtyResult.Expression, "dirty must carry its own teamcaveat")
+}
+
 func addFrame(trace *v1.CheckDebugTrace, foundFrames *mapz.Set[string]) {
 	foundFrames.Insert(fmt.Sprintf("%s:%s#%s", trace.Request.ResourceRelation.Namespace, strings.Join(trace.Request.ResourceIds, ","), trace.Request.ResourceRelation.Relation))
 	for _, subTrace := range trace.SubProblems {
