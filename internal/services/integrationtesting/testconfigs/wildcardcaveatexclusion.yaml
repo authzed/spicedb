@@ -1,0 +1,28 @@
+---
+schema: >-
+  definition user {}
+
+  caveat onlyif(flag bool) {
+    flag
+  }
+
+  definition document {
+    relation viewer: user:*
+    relation banned: user
+    relation shared: user:* with onlyif
+
+    permission restricted = viewer - banned
+    permission view = restricted + shared
+  }
+relationships: |
+  document:firstdoc#viewer@user:*
+  document:firstdoc#banned@user:tom
+  document:firstdoc#shared@user:*[onlyif]
+assertions:
+  assertTrue:
+    - 'document:firstdoc#view@user:tom with {"flag": true}'
+    - 'document:firstdoc#view@user:ann'
+  assertCaveated:
+    - 'document:firstdoc#view@user:tom'
+  assertFalse:
+    - 'document:firstdoc#view@user:tom with {"flag": false}'

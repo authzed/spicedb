@@ -348,8 +348,8 @@ func TestCanonicalization(t *testing.T) {
 				"owner":  "owner",
 				"editor": "editor",
 				"viewer": "viewer",
-				"first":  computedKeyPrefix + "5355617f5b8ea218",
-				"second": computedKeyPrefix + "ed41136b7aeb2264",
+				"first":  computedKeyPrefix + "e73c4159954e4fbc",
+				"second": computedKeyPrefix + "9bbd770fbf909e62",
 			},
 		},
 		{
@@ -644,6 +644,60 @@ func TestCanonicalizationComparison(t *testing.T) {
 			"(owner & nil) & editor",
 			true,
 		},
+		{
+			"exclusion of nested exclusion differs from intersection then exclusion",
+			"viewer - (editor - owner)",
+			"(viewer & editor) - owner",
+			false,
+		},
+		{
+			"exclusion of nested exclusion differs from intersection with exclusion",
+			"viewer - (editor - owner)",
+			"viewer & (editor - owner)",
+			false,
+		},
+		{
+			"exclusion of nested union differs from intersection with union",
+			"viewer - (editor + owner)",
+			"viewer & (editor + owner)",
+			false,
+		},
+		{
+			"exclusion of nested intersection differs from intersection",
+			"viewer - (editor & owner)",
+			"viewer & (editor & owner)",
+			false,
+		},
+		{
+			"exclusion of nested exclusion differs from the nested exclusion",
+			"viewer - (viewer - owner)",
+			"viewer - owner",
+			false,
+		},
+		{
+			"exclusion of nested union matches chained exclusion",
+			"viewer - (editor + owner)",
+			"(viewer - editor) - owner",
+			true,
+		},
+		{
+			"exclusion of nested intersection matches union of exclusions",
+			"viewer - (editor & owner)",
+			"(viewer - editor) + (viewer - owner)",
+			true,
+		},
+		{
+			"exclusion of nested exclusion matches its expansion",
+			"viewer - (editor - owner)",
+			"(viewer - editor) + (viewer & owner)",
+			true,
+		},
+		{
+			"exclusion of doubly nested exclusion",
+			"viewer - (editor - (owner - viewer))",
+			"viewer - editor",
+			true,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -680,5 +734,51 @@ func TestCanonicalizationComparison(t *testing.T) {
 			require.NoError(cerr)
 			require.Equal(tc.expectedSame, cacheKeys["first"] == cacheKeys["second"])
 		})
+	}
+}
+
+func TestIsUsableCanonicalCacheKey(t *testing.T) {
+	testCases := []struct {
+		name     string
+		cacheKey string
+		expected bool
+	}{
+		{"empty", "", false},
+		{"relation name", "viewer", true},
+		{"computed by this version", computedKeyPrefix + "596a8660f9a0c085", true},
+		{"computed by an affected version", "%596a8660f9a0c085", false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.expected, IsUsableCanonicalCacheKey(tc.cacheKey))
+		})
+	}
+}
+
+func TestComputedCacheKeysAreUsable(t *testing.T) {
+	ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, 0, memdb.DisableGC)
+	require.NoError(t, err)
+
+	compiled, err := compiler.Compile(compiler.InputSchema{
+		Source:       input.Source("schema"),
+		SchemaString: fmt.Sprintf(comparisonSchemaTemplate, "viewer - (editor + owner)", "viewer"),
+	}, compiler.AllowUnprefixedObjectType())
+	require.NoError(t, err)
+
+	lastRevisionResult, err := ds.HeadRevision(t.Context())
+	require.NoError(t, err)
+
+	def, err := schema.NewDefinition(compiled.ObjectDefinitions[0])
+	require.NoError(t, err)
+
+	ts := schema.NewTypeSystem(schema.ResolverForDatastoreReader(ds.SnapshotReader(lastRevisionResult.Revision)))
+	vts, err := ts.Validate(t.Context(), def)
+	require.NoError(t, err)
+
+	require.NoError(t, AnnotateNamespace(vts))
+
+	for _, rel := range vts.Namespace().Relation {
+		require.True(t, IsUsableCanonicalCacheKey(rel.CanonicalCacheKey), "key %q of %s is not usable", rel.CanonicalCacheKey, rel.Name)
 	}
 }

@@ -377,13 +377,22 @@ func unionWildcardWithWildcard[T Subject[T]](existing *T, adding T, constructor 
 		return &adding, nil
 	}
 
-	// Otherwise, union together the conditionals for the wildcards and *intersect* their exclusion
-	// sets.
 	existingWildcard := *existing
-	expression := shortcircuitedOr(existingWildcard.GetCaveatExpression(), adding.GetCaveatExpression())
 
-	// Exclusion sets are intersected because if an exclusion is missing from one wildcard
-	// but not the other, the missing element will be, by definition, in that other wildcard.
+	// A subject s is a member of a wildcard W iff W.caveat && !W.excluded(s). Therefore, for the
+	// union of A and B, s is a member iff:
+	//
+	//	(A.caveat && !A.excluded(s)) || (B.caveat && !B.excluded(s))
+	//
+	// The resulting wildcard's caveat is A.caveat || B.caveat (short-circuited to unconditional if
+	// either side is unconditional), and a subject is excluded from the result iff it is *not
+	// included* by either side:
+	//
+	//	excluded(s) = (A.excluded(s) || !A.caveat) && (B.excluded(s) || !B.caveat)
+	//
+	// Unlike intersection, the wildcard caveats cannot be factored out of the exclusions: each
+	// side's caveat only applies to that side's own exclusions, so an exclusion can only be dropped
+	// when the *other* wildcard includes the subject unconditionally.
 	//
 	// Examples:
 	//
@@ -393,48 +402,106 @@ func unionWildcardWithWildcard[T Subject[T]](existing *T, adding T, constructor 
 	//	{* - {user:tom, user:sarah}} + {* - {user:sarah}} => {* - {user:sarah}}
 	//	{*}[c1] + {*} => {*}
 	//	{*}[c1] + {*}[c2] => {*}[c1 || c2]
+	//	{* - {user:tom}} + {*}[c1] => {* - {user:tom[!c1]}}
+	//	{* - {user:tom[c2]}} + {*}[c1] => {* - {user:tom[c2 && !c1]}}
+	expression := shortcircuitedOr(existingWildcard.GetCaveatExpression(), adding.GetCaveatExpression())
 
-	// NOTE: since we're only using concretes here, it is safe to reuse the BaseSubjectSet itself.
-	exisingConcreteExclusions := NewBaseSubjectSet(constructor)
-	for _, excludedSubject := range existingWildcard.GetExcludedSubjects() {
-		if excludedSubject.GetSubjectId() == tuple.PublicWildcard {
-			return nil, spiceerrors.MustBugf("wildcards are not allowed in exclusions")
-		}
-
-		err := exisingConcreteExclusions.Add(excludedSubject)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	foundConcreteExclusions := NewBaseSubjectSet(constructor)
-	for _, excludedSubject := range adding.GetExcludedSubjects() {
-		if excludedSubject.GetSubjectId() == tuple.PublicWildcard {
-			return nil, spiceerrors.MustBugf("wildcards are not allowed in exclusions")
-		}
-
-		err := foundConcreteExclusions.Add(excludedSubject)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	err := exisingConcreteExclusions.IntersectionDifference(foundConcreteExclusions)
+	existingExclusions, err := concreteExclusionsMap(existingWildcard)
 	if err != nil {
 		return nil, err
+	}
+
+	addingExclusions, err := concreteExclusionsMap(adding)
+	if err != nil {
+		return nil, err
+	}
+
+	// Collect the candidate subject IDs in a stable order: existing first, then any only in adding.
+	candidateIDs := make([]string, 0, len(existingExclusions)+len(addingExclusions))
+	for _, excluded := range existingWildcard.GetExcludedSubjects() {
+		candidateIDs = append(candidateIDs, excluded.GetSubjectId())
+	}
+	for _, excluded := range adding.GetExcludedSubjects() {
+		if _, ok := existingExclusions[excluded.GetSubjectId()]; !ok {
+			candidateIDs = append(candidateIDs, excluded.GetSubjectId())
+		}
+	}
+
+	exclusions := make([]T, 0, len(candidateIDs))
+	for _, subjectID := range candidateIDs {
+		existingExclusion, inExisting := existingExclusions[subjectID]
+		addingExclusion, inAdding := addingExclusions[subjectID]
+
+		existingExpr, existingExcludes := notIncludedByWildcard(existingWildcard, existingExclusion, inExisting)
+		addingExpr, addingExcludes := notIncludedByWildcard(adding, addingExclusion, inAdding)
+
+		// If either wildcard always includes the subject, it is not excluded from the union.
+		if !existingExcludes || !addingExcludes {
+			continue
+		}
+
+		sources := make([]T, 0, 2)
+		if inExisting {
+			sources = append(sources, existingExclusion)
+		}
+		if inAdding {
+			sources = append(sources, addingExclusion)
+		}
+
+		// NOTE: a nil expression here means "always", so And(nil, x) == x is the correct semantics.
+		exclusions = append(exclusions, constructor(subjectID, caveatAnd(existingExpr, addingExpr), nil, sources...))
 	}
 
 	constructed := constructor(
 		tuple.PublicWildcard,
 		expression,
-		exisingConcreteExclusions.AsSlice(),
+		exclusions,
 		*existing,
 		adding)
 	return &constructed, nil
 }
 
-// unionWildcardWithConcrete performs a union operation between a wildcard and a concrete subject
-// being added to the set, returning the updated wildcard (if applicable).
+// notIncludedByWildcard returns the condition under which the given wildcard does *not* include a
+// subject, i.e. `excluded(s) || !wildcard.caveat`. If the returned bool is false, the wildcard
+// always includes the subject. If true, the returned expression is the condition under which the
+// subject is not included, with nil meaning "never included".
+func notIncludedByWildcard[T Subject[T]](wildcard T, exclusion T, isExcluded bool) (*core.CaveatExpression, bool) {
+	wildcardCaveat := wildcard.GetCaveatExpression()
+
+	switch {
+	case isExcluded && exclusion.GetCaveatExpression() == nil:
+		// Unconditionally excluded.
+		return nil, true
+
+	case isExcluded && wildcardCaveat == nil:
+		// Excluded only when the exclusion's caveat holds.
+		return exclusion.GetCaveatExpression(), true
+
+	case isExcluded:
+		// Not included if the exclusion's caveat holds or the wildcard's caveat does not.
+		return caveatOr(exclusion.GetCaveatExpression(), caveatInvert(wildcardCaveat)), true
+
+	case wildcardCaveat == nil:
+		// Not excluded and the wildcard is unconditional: always included.
+		return nil, false
+
+	default:
+		// Not excluded, but only included if the wildcard's caveat holds.
+		return caveatInvert(wildcardCaveat), true
+	}
+}
+
+// concreteExclusionsMap returns the exclusions of the wildcard keyed by subject ID, erroring if
+// any exclusion is itself a wildcard.
+func concreteExclusionsMap[T Subject[T]](wildcard T) (map[string]T, error) {
+	for _, excludedSubject := range wildcard.GetExcludedSubjects() {
+		if excludedSubject.GetSubjectId() == tuple.PublicWildcard {
+			return nil, spiceerrors.MustBugf("wildcards are not allowed in exclusions")
+		}
+	}
+	return exclusionsMapFor(wildcard), nil
+}
+
 func unionWildcardWithConcrete[T Subject[T]](existing *T, adding T, constructor constructor[T]) *T {
 	// If there is no existing wildcard, nothing more to do.
 	if existing == nil {
