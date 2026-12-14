@@ -68,8 +68,16 @@ func watchViaStoredSchema(
 					update.StoredSchemaChanged = false
 
 					// A datastore may deliver a change more than once. A write that was already
-					// compared must not be compared again, as it would be against a later schema.
-					if update.Revision.GreaterThan(previousRevision) {
+					// compared must not be compared again, as it would be against a later schema,
+					// so a write at or before the last one compared is skipped.
+					//
+					// That is not the same as comparing only writes after it. Postgres revisions
+					// are partially ordered: a schema write that started before the watch's
+					// starting revision was taken, and committed after, is concurrent with it.
+					// Neither is greater, yet the starting revision does not see the write. It
+					// cannot be a write already compared: schema writes all update the same row,
+					// so two of them never commit concurrently.
+					if !update.Revision.Equal(previousRevision) && !update.Revision.LessThan(previousRevision) {
 						current, err := readStoredSchemaForWatch(ctx, ds, update.Revision)
 						if err != nil {
 							errs <- watchErrorFor(ctx, err)
