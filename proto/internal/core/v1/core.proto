@@ -171,7 +171,6 @@ message DirectSubjects {
 message Metadata {
   repeated google.protobuf.Any metadata_message = 1 [
     (buf.validate.field).repeated.min_items = 1,
-    (buf.validate.field).repeated.items.required = true,
     (buf.validate.field).repeated.items.any = {
       in: [
         "type.googleapis.com/impl.v1.DocComment",
@@ -483,10 +482,7 @@ message SetOperation {
     repeated uint32 operation_path = 7;
   }
 
-  repeated Child child = 1 [
-    (buf.validate.field).repeated.min_items = 1,
-    (buf.validate.field).repeated.items.required = true
-  ];
+  repeated Child child = 1 [(buf.validate.field).repeated.min_items = 1];
 }
 
 message TupleToUserset {
