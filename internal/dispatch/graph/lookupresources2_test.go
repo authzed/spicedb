@@ -911,6 +911,65 @@ func TestLookupResources2OverSchemaWithCursors(t *testing.T) {
 			nil,
 			nil,
 		},
+		{
+			"self in exclusion with caveated exclusion and no context",
+			`use self
+
+			caveat somecaveat(somevalue int) {
+				somevalue == 42
+			}
+
+			definition user {
+				relation blocked: user with somecaveat
+				permission eligible = self - blocked
+			}`,
+			[]tuple.Relationship{
+				tuple.MustParse("user:tom#blocked@user:tom[somecaveat]"),
+			},
+			RR("user", "eligible"),
+			ONR("user", "tom", "..."),
+			nil,
+			[]string{"tom"},
+			[]string{"somevalue"},
+		},
+		{
+			"self in intersection reached through an arrow, across pages",
+			`use self
+
+			definition user {
+				relation settings: settings
+				permission as_participant = self & settings->can
+			}
+
+			definition role {
+				relation user_assignee: user
+			}
+
+			definition settings {
+				relation enabled: role
+				permission can = enabled->user_assignee
+			}
+
+			definition meeting {
+				relation participant: user
+				permission edit = participant->as_participant
+			}`,
+			joinTuples(
+				[]tuple.Relationship{
+					tuple.MustParse("user:tom#settings@settings:s1"),
+					tuple.MustParse("user:fred#settings@settings:s1"),
+					tuple.MustParse("settings:s1#enabled@role:r1"),
+					tuple.MustParse("role:r1#user_assignee@user:tom"),
+				},
+				genRels("meeting", "participant", "user", "tom", 1500),
+				genRelsWithOffset("meeting", "participant", "user", "fred", 1500, 200),
+			),
+			RR("meeting", "edit"),
+			ONR("user", "tom", "..."),
+			nil,
+			genResourceIds("meeting", 1500),
+			nil,
+		},
 	}
 
 	for _, tc := range testCases {
