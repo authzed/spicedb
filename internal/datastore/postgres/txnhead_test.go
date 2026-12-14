@@ -40,6 +40,10 @@ func TestStableHeadRevision(t *testing.T) {
 	t.Run("LaterXIDCommitsFirstInProgressList", createDatastoreTest(b, TxnHeadLaterXIDCommitsFirstTest(true), txnHeadOptions...))
 	t.Run("TwoEarlierXIDsCommitLast", createDatastoreTest(b, TxnHeadTwoEarlierXIDsCommitLastTest, txnHeadOptions...))
 	t.Run("EmptyTableFallsBack", createDatastoreTest(b, TxnHeadEmptyTableFallsBackTest, txnHeadOptions...))
+	t.Run("SchemaHashLaterXIDCommitsFirst", createDatastoreTest(b, TxnHeadSchemaHashLaterXIDCommitsFirstTest(false), txnHeadOptions...))
+	t.Run("SchemaHashLaterXIDCommitsFirstInProgressList", createDatastoreTest(b, TxnHeadSchemaHashLaterXIDCommitsFirstTest(true), txnHeadOptions...))
+	t.Run("SchemaHashOfHeadTransaction", createDatastoreTest(b, TxnHeadSchemaHashOfHeadTransactionTest, txnHeadOptions...))
+	t.Run("MatchesCurrentSnapshot", createDatastoreTest(b, TxnHeadMatchesCurrentSnapshotTest, txnHeadOptions...))
 }
 
 // holdWrite starts a ReadWriteTx that writes one relationship and then blocks until released,

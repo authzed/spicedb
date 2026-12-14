@@ -59,7 +59,9 @@ func BenchmarkHeadRevision(b *testing.B) {
 						_ = conn.Close(ctx)
 					}
 				}()
-				writeJournalRows(b, pds, sh.journalRowsHeld)
+				// The newest journal row has to be written after the foreign transactions
+				// open, so that its snapshot lists them as in progress.
+				writeJournalRows(b, pds, max(sh.journalRowsHeld, 1))
 
 				b.ResetTimer()
 				for b.Loop() {
