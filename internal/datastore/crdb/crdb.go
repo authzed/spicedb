@@ -879,3 +879,7 @@ func (cds *crdbDatastore) registerPrometheusCollectors(enablePrometheusStats boo
 
 	return nil
 }
+
+func (cds *crdbDatastore) RevisionQuantizationGrid() datastore.RevisionQuantizationGrid {
+	return revisions.NewQuantizationGrid(revisions.HLCRevision{}, cds.revisionQuantization)
+}

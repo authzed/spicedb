@@ -1010,6 +1010,28 @@ type CreatedRelationshipsReader interface {
 	RelationshipsCreatedAfter(revision Revision) (RelationshipQuerier, error)
 }
 
+// RevisionQuantizationGridProvider is implemented by datastores whose OptimizedRevision
+// rounds a clock reading down to a fixed grid, so that its quantized revisions are a
+// function of the revision alone. Datastores that instead pick a committed transaction
+// (Postgres, MySQL) do not implement it. Use UnwrapAs to find it beneath proxies.
+type RevisionQuantizationGridProvider interface {
+	// RevisionQuantizationGrid returns the grid OptimizedRevision rounds to, or nil if
+	// revision quantization is disabled.
+	RevisionQuantizationGrid() RevisionQuantizationGrid
+}
+
+// RevisionQuantizationGrid describes the revisions Q_k that OptimizedRevision can
+// return, one per grid point k. The follower-read delay chooses which Q_k is current
+// but never moves the grid.
+type RevisionQuantizationGrid interface {
+	// Boundary returns Q_k.
+	Boundary(k int64) Revision
+
+	// Window returns the k such that Q_{k-1} < rev <= Q_k. rev must be a revision of
+	// the datastore that returned the grid.
+	Window(rev Revision) (int64, error)
+}
+
 // UnwrapAs recursively attempts to unwrap the datastore into the specified type
 // In none of the layers of the datastore implement the specified type, nil is returned.
 func UnwrapAs[T any](datastore Datastore) T {

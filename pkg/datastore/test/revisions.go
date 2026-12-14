@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/authzed/spicedb/internal/datastore/common"
@@ -443,6 +444,43 @@ func QuantizedRevisionStaysReadableTest(t *testing.T, tester DatastoreTester) {
 
 // nextQuantizationBoundary returns the start of the bucket after the one
 // containing now.
+// RevisionQuantizationGridTest checks that a datastore advertising a revision quantization
+// grid rounds OptimizedRevision onto that grid, and that the grid places written revisions in
+// the window an OptimizedRevision at or after them closes.
+func RevisionQuantizationGridTest(t *testing.T, tester DatastoreTester) {
+	const quantization = 100 * time.Millisecond
+
+	ds, err := tester.New(t, DefaultRevisionParameters().WithQuantization(quantization), 1)
+	require.NoError(t, err)
+
+	provider := datastore.UnwrapAs[datastore.RevisionQuantizationGridProvider](ds)
+	if provider == nil {
+		t.Skip("datastore has no revision quantization grid")
+	}
+	grid := provider.RevisionQuantizationGrid()
+	require.NotNil(t, grid)
+
+	written := setupDatastore(t, ds)
+	writtenWindow, err := grid.Window(written)
+	require.NoError(t, err)
+	require.True(t, grid.Boundary(writtenWindow-1).LessThan(written))
+	require.False(t, written.GreaterThan(grid.Boundary(writtenWindow)))
+
+	// memdb advertises its head revision until its first write is behind a boundary.
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		optimized, err := ds.OptimizedRevision(t.Context())
+		require.NoError(c, err)
+
+		k, err := grid.Window(optimized.Revision)
+		require.NoError(c, err)
+		require.True(c, grid.Boundary(k).Equal(optimized.Revision), "optimized revision %s is not the grid boundary %s", optimized.Revision, grid.Boundary(k))
+		require.GreaterOrEqual(c, k, writtenWindow)
+	}, 10*time.Second, quantization/4)
+
+	_, err = grid.Window(datastore.NoRevision)
+	require.Error(t, err)
+}
+
 func nextQuantizationBoundary(now time.Time, quantization time.Duration) time.Time {
 	return now.Truncate(quantization).Add(quantization)
 }
