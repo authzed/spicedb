@@ -1,0 +1,27 @@
+---
+schema: |+
+  definition user {}
+
+  definition doc {
+    relation gparent: doc
+    relation viewer: user
+    permission rec_all = viewer + gparent.all(rec_all)
+  }
+
+relationships: |-
+  doc:r0#viewer@user:tom
+  doc:r1#gparent@doc:r0
+  doc:rx#viewer@user:amy
+  doc:r2#gparent@doc:r1
+  doc:r2#gparent@doc:rx
+  doc:r3#gparent@doc:r1
+  doc:r3#gparent@doc:r0
+assertions:
+  assertTrue:
+    - "doc:r0#rec_all@user:tom"
+    - "doc:r1#rec_all@user:tom"
+    - "doc:r3#rec_all@user:tom"
+    - "doc:rx#rec_all@user:amy"
+  assertFalse:
+    - "doc:r2#rec_all@user:tom"
+    - "doc:r2#rec_all@user:amy"

@@ -1,0 +1,19 @@
+---
+schema: |+
+  definition user {}
+
+  definition org {
+    relation member: user
+    permission union_of_nil = nil + nil
+    permission intersection_of_nil = nil & nil
+  }
+
+relationships: |-
+  org:o2#member@user:tom
+assertions:
+  assertTrue:
+    - "org:o2#union_of_nil@org:o2#union_of_nil"
+    - "org:o2#intersection_of_nil@org:o2#intersection_of_nil"
+  assertFalse:
+    - "org:o2#union_of_nil@user:tom"
+    - "org:o2#intersection_of_nil@user:tom"

@@ -875,3 +875,41 @@ func TestBuildTreeMutualRecursionSentinelFiltering(t *testing.T) {
 		}
 	})
 }
+
+// TestBuildTreeArrowExpandsUsersetOnRightSide verifies that arrows targeting a
+// relation expand userset subjects stored on that relation (e.g. folder#viewer@team#member).
+func TestBuildTreeArrowExpandsUsersetOnRightSide(t *testing.T) {
+	const sc = `
+		definition user {}
+		definition team {
+			relation member: user
+		}
+		definition folder {
+			relation viewer: user | team#member
+		}
+		definition document {
+			relation parent: folder
+			permission view = parent->viewer
+			permission view_all = parent.all(viewer)
+		}
+	`
+	ds, rev, dsSchema := setupTestDB(t, sc,
+		"team:eng#member@user:ann",
+		"folder:f#viewer@team:eng#member",
+		"document:d#parent@folder:f",
+	)
+
+	for _, permission := range []string{"view", "view_all"} {
+		t.Run(permission, func(t *testing.T) {
+			it, err := buildIterator(t, dsSchema, "document", permission)
+			require.NoError(t, err)
+
+			ctx := NewLocalContext(t.Context(),
+				WithRevisionedReader(datalayer.NewDataLayer(ds).SnapshotReader(rev, datalayer.NoSchemaHashForTesting)))
+
+			path, err := ctx.Check(it, NewObject("document", "d"), NewObject("user", "ann").WithEllipses())
+			require.NoError(t, err)
+			require.NotNil(t, path, "user:ann has document:d#%s via team:eng#member; plan:\n%s", permission, it.Explain().IndentString(0))
+		})
+	}
+}

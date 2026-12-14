@@ -1057,6 +1057,98 @@ func TestLookupSubjectsOverSchema(t *testing.T) {
 			RR("user", "..."),
 			sharedGroupExpected,
 		},
+		{
+			// parent.all(view) requires view on every parent; org:o has no view permission, so no subjects match.
+			"intersection arrow over a target type without the permission",
+			`definition user {}
+
+			definition team {
+				relation member: user
+				permission view = member
+			}
+
+			definition org {
+				relation admin: user
+			}
+
+			definition doc {
+				relation parent: team | org
+				permission allp = parent.all(view)
+			}`,
+			[]tuple.Relationship{
+				tuple.MustParse("team:t1#member@user:tom"),
+				tuple.MustParse("org:o#admin@user:tom"),
+				tuple.MustParse("doc:mixed#parent@team:t1"),
+				tuple.MustParse("doc:mixed#parent@org:o"),
+			},
+			ONR("doc", "mixed", "allp"),
+			RR("user", "..."),
+			[]*v1.FoundSubject{},
+		},
+		{
+			"cyclic data: group:b#member@user#...",
+			cyclicGroupFolderSchema,
+			cyclicGroupFolderRels,
+			ONR("group", "b", "member"),
+			RR("user", "..."),
+			[]*v1.FoundSubject{{SubjectId: "tom"}},
+		},
+		{
+			"cyclic data: group:s#member@user#...",
+			cyclicGroupFolderSchema,
+			cyclicGroupFolderRels,
+			ONR("group", "s", "member"),
+			RR("user", "..."),
+			[]*v1.FoundSubject{{SubjectId: "sam"}},
+		},
+		{
+			"cyclic data: group:b#member@group#member",
+			cyclicGroupFolderSchema,
+			cyclicGroupFolderRels,
+			ONR("group", "b", "member"),
+			RR("group", "member"),
+			[]*v1.FoundSubject{{SubjectId: "a"}, {SubjectId: "b"}},
+		},
+		{
+			"cyclic data: folder:f#view@user#...",
+			cyclicGroupFolderSchema,
+			cyclicGroupFolderRels,
+			ONR("folder", "f", "view"),
+			RR("user", "..."),
+			[]*v1.FoundSubject{{SubjectId: "tom"}},
+		},
+		{
+			"cyclic data: folder:y#view@user#...",
+			cyclicGroupFolderSchema,
+			cyclicGroupFolderRels,
+			ONR("folder", "y", "view"),
+			RR("user", "..."),
+			[]*v1.FoundSubject{{SubjectId: "tom"}},
+		},
+		{
+			"cyclic data: folder:z#view@user#...",
+			cyclicGroupFolderSchema,
+			cyclicGroupFolderRels,
+			ONR("folder", "z", "view"),
+			RR("user", "..."),
+			[]*v1.FoundSubject{{SubjectId: "tom"}},
+		},
+		{
+			// Should return both the reflexive subject (h) and the direct subject (k) without duplicates.
+			"reflexive userset with a stored nested userset",
+			`definition user {}
+
+			definition group {
+				relation member: user | group#member
+			}`,
+			[]tuple.Relationship{
+				tuple.MustParse("group:h#member@user:tom"),
+				tuple.MustParse("group:h#member@group:k#member"),
+			},
+			ONR("group", "h", "member"),
+			RR("group", "member"),
+			[]*v1.FoundSubject{{SubjectId: "h"}, {SubjectId: "k"}},
+		},
 	}
 
 	for _, tc := range testCases {

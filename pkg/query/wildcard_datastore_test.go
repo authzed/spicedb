@@ -160,3 +160,68 @@ func TestDatastoreIterator_IterResourcesWildcard(t *testing.T) {
 		require.Equal(t, "alice", p.Subject.ObjectID)
 	}
 }
+
+// TestDatastoreIterator_CheckWildcard_UsersetSubject verifies that wildcard
+// relations (e.g. user:*, group:*) match subjects that carry a relation.
+func TestDatastoreIterator_CheckWildcard_UsersetSubject(t *testing.T) {
+	const sc = `
+		definition user {
+			relation member: user
+		}
+		definition group {
+			relation member: user | group#member
+		}
+		definition resource {
+			relation viewer: user | user:* | group#member | group:*
+		}
+	`
+	ds, rev, dsSchema := setupTestDB(t, sc,
+		"resource:doc1#viewer@user:*",
+		"resource:doc2#viewer@group:*",
+	)
+
+	resourceDef, _ := dsSchema.GetTypeDefinition("resource")
+	viewerRel, _ := resourceDef.GetRelation("viewer")
+	wildcardBase := func(subjectType string) *DatastoreIterator {
+		for _, br := range viewerRel.BaseRelations() {
+			if br.Wildcard() && br.Type() == subjectType {
+				return NewDatastoreIterator(br)
+			}
+		}
+		require.FailNow(t, "no wildcard base relation", subjectType)
+		return nil
+	}
+
+	ctx := NewLocalContext(t.Context(),
+		WithRevisionedReader(datalayer.NewDataLayer(ds).SnapshotReader(rev, datalayer.NoSchemaHashForTesting)),
+	)
+
+	for _, tc := range []struct {
+		resourceID string
+		subject    Object
+		relation   string
+		has        bool
+	}{
+		{"doc1", NewObject("user", "alice"), "member", true},         // user:* row exists
+		{"nonexistent", NewObject("user", "alice"), "member", false}, // no wildcard row
+		{"doc2", NewObject("group", "g"), "member", true},            // group:* row exists
+		{"doc1", NewObject("group", "g"), "member", false},           // only user:* on doc1
+	} {
+		t.Run(tc.resourceID+"@"+tc.subject.ObjectType+":"+tc.subject.ObjectID+"#"+tc.relation, func(t *testing.T) {
+			var path *Path
+			var err error
+			require.NotPanics(t, func() {
+				path, err = ctx.Check(wildcardBase(tc.subject.ObjectType),
+					NewObject("resource", tc.resourceID),
+					tc.subject.WithRelation(tc.relation),
+				)
+			})
+			require.NoError(t, err)
+			if tc.has {
+				require.NotNil(t, path)
+			} else {
+				require.Nil(t, path)
+			}
+		})
+	}
+}

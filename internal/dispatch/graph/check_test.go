@@ -1408,6 +1408,190 @@ func TestCheckPermissionOverSchema(t *testing.T) {
 				caveatAndCtx("equals", map[string]any{"required": "admin"}),
 			),
 		},
+		{
+			name:                   "cyclic data, union and arrow only: no finite derivation: group:b#member@user:fred",
+			schema:                 cyclicGroupFolderSchema,
+			relationships:          cyclicGroupFolderRels,
+			resource:               ONR("group", "b", "member"),
+			subject:                ONR("user", "fred", "..."),
+			expectedPermissionship: v1.ResourceCheckResult_NOT_MEMBER,
+		},
+		{
+			name:                   "cyclic data, union and arrow only: no finite derivation: group:s#member@user:fred",
+			schema:                 cyclicGroupFolderSchema,
+			relationships:          cyclicGroupFolderRels,
+			resource:               ONR("group", "s", "member"),
+			subject:                ONR("user", "fred", "..."),
+			expectedPermissionship: v1.ResourceCheckResult_NOT_MEMBER,
+		},
+		{
+			name:                   "cyclic data, union and arrow only: no finite derivation: folder:f#view@user:fred",
+			schema:                 cyclicGroupFolderSchema,
+			relationships:          cyclicGroupFolderRels,
+			resource:               ONR("folder", "f", "view"),
+			subject:                ONR("user", "fred", "..."),
+			expectedPermissionship: v1.ResourceCheckResult_NOT_MEMBER,
+		},
+		{
+			name:                   "cyclic data, union and arrow only: no finite derivation: folder:y#view@user:fred",
+			schema:                 cyclicGroupFolderSchema,
+			relationships:          cyclicGroupFolderRels,
+			resource:               ONR("folder", "y", "view"),
+			subject:                ONR("user", "fred", "..."),
+			expectedPermissionship: v1.ResourceCheckResult_NOT_MEMBER,
+		},
+		{
+			name:                   "cyclic data, union and arrow only: no finite derivation: folder:z#view@user:fred",
+			schema:                 cyclicGroupFolderSchema,
+			relationships:          cyclicGroupFolderRels,
+			resource:               ONR("folder", "z", "view"),
+			subject:                ONR("user", "fred", "..."),
+			expectedPermissionship: v1.ResourceCheckResult_NOT_MEMBER,
+		},
+		{
+			name: "cyclic data, exclusion above a recursive union: folder:ca#vis2@user:tom",
+			schema: `definition user {}
+
+			 definition folder {
+				relation parent: folder
+				relation viewer: user
+				relation blocker: user
+				permission vis2 = (viewer + parent->vis2) - blocker
+			 }`,
+			relationships: []tuple.Relationship{
+				tuple.MustParse("folder:ca#parent@folder:cb"),
+				tuple.MustParse("folder:cb#parent@folder:ca"),
+				tuple.MustParse("folder:ca#viewer@user:tom"),
+				tuple.MustParse("folder:cb#viewer@user:tom"),
+				tuple.MustParse("folder:cb#viewer@user:uma"),
+				tuple.MustParse("folder:cb#blocker@user:tom"),
+			},
+			resource:               ONR("folder", "ca", "vis2"),
+			subject:                ONR("user", "tom", "..."),
+			expectedPermissionship: v1.ResourceCheckResult_MEMBER,
+		},
+		{
+			name: "cyclic data, exclusion above a recursive union: folder:cb#vis2@user:tom",
+			schema: `definition user {}
+
+			 definition folder {
+				relation parent: folder
+				relation viewer: user
+				relation blocker: user
+				permission vis2 = (viewer + parent->vis2) - blocker
+			 }`,
+			relationships: []tuple.Relationship{
+				tuple.MustParse("folder:ca#parent@folder:cb"),
+				tuple.MustParse("folder:cb#parent@folder:ca"),
+				tuple.MustParse("folder:ca#viewer@user:tom"),
+				tuple.MustParse("folder:cb#viewer@user:tom"),
+				tuple.MustParse("folder:cb#viewer@user:uma"),
+				tuple.MustParse("folder:cb#blocker@user:tom"),
+			},
+			resource:               ONR("folder", "cb", "vis2"),
+			subject:                ONR("user", "tom", "..."),
+			expectedPermissionship: v1.ResourceCheckResult_NOT_MEMBER,
+		},
+		{
+			name: "cyclic data, exclusion above a recursive union: folder:ca#vis2@user:uma",
+			schema: `definition user {}
+
+			 definition folder {
+				relation parent: folder
+				relation viewer: user
+				relation blocker: user
+				permission vis2 = (viewer + parent->vis2) - blocker
+			 }`,
+			relationships: []tuple.Relationship{
+				tuple.MustParse("folder:ca#parent@folder:cb"),
+				tuple.MustParse("folder:cb#parent@folder:ca"),
+				tuple.MustParse("folder:ca#viewer@user:tom"),
+				tuple.MustParse("folder:cb#viewer@user:tom"),
+				tuple.MustParse("folder:cb#viewer@user:uma"),
+				tuple.MustParse("folder:cb#blocker@user:tom"),
+			},
+			resource:               ONR("folder", "ca", "vis2"),
+			subject:                ONR("user", "uma", "..."),
+			expectedPermissionship: v1.ResourceCheckResult_MEMBER,
+		},
+		{
+			name: "cyclic data, exclusion above a recursive union: folder:ca#vis2@user:zed",
+			schema: `definition user {}
+
+			 definition folder {
+				relation parent: folder
+				relation viewer: user
+				relation blocker: user
+				permission vis2 = (viewer + parent->vis2) - blocker
+			 }`,
+			relationships: []tuple.Relationship{
+				tuple.MustParse("folder:ca#parent@folder:cb"),
+				tuple.MustParse("folder:cb#parent@folder:ca"),
+				tuple.MustParse("folder:ca#viewer@user:tom"),
+				tuple.MustParse("folder:cb#viewer@user:tom"),
+				tuple.MustParse("folder:cb#viewer@user:uma"),
+				tuple.MustParse("folder:cb#blocker@user:tom"),
+			},
+			resource:               ONR("folder", "ca", "vis2"),
+			subject:                ONR("user", "zed", "..."),
+			expectedPermissionship: v1.ResourceCheckResult_NOT_MEMBER,
+		},
+		{
+			name: "cyclic data, recursion through an intersection arrow: doc:cy#rec_all@user:zed",
+			schema: `definition user {}
+
+			 definition doc {
+				relation gparent: doc
+				relation viewer: user
+				permission rec_all = viewer + gparent.all(rec_all)
+			 }`,
+			relationships: []tuple.Relationship{
+				tuple.MustParse("doc:r0#viewer@user:tom"),
+				tuple.MustParse("doc:cy#gparent@doc:cy"),
+				tuple.MustParse("doc:cy#viewer@user:tom"),
+				tuple.MustParse("doc:cz#gparent@doc:cz"),
+				tuple.MustParse("doc:cz#gparent@doc:r0"),
+			},
+			resource:               ONR("doc", "cy", "rec_all"),
+			subject:                ONR("user", "zed", "..."),
+			expectedPermissionship: v1.ResourceCheckResult_NOT_MEMBER,
+		},
+		{
+			name: "cyclic data, recursion through an intersection arrow: doc:cz#rec_all@user:tom",
+			schema: `definition user {}
+
+			 definition doc {
+				relation gparent: doc
+				relation viewer: user
+				permission rec_all = viewer + gparent.all(rec_all)
+			 }`,
+			relationships: []tuple.Relationship{
+				tuple.MustParse("doc:r0#viewer@user:tom"),
+				tuple.MustParse("doc:cy#gparent@doc:cy"),
+				tuple.MustParse("doc:cy#viewer@user:tom"),
+				tuple.MustParse("doc:cz#gparent@doc:cz"),
+				tuple.MustParse("doc:cz#gparent@doc:r0"),
+			},
+			resource:               ONR("doc", "cz", "rec_all"),
+			subject:                ONR("user", "tom", "..."),
+			expectedPermissionship: v1.ResourceCheckResult_NOT_MEMBER,
+		},
+		{
+			// A self-referencing union permission (p = p + viewer) resolves to the other branch.
+			name: "permission that names itself: folder:f#self_view@user:zed",
+			schema: `definition user {}
+
+			 definition folder {
+				relation viewer: user
+				permission self_view = self_view + viewer
+			 }`,
+			relationships: []tuple.Relationship{
+				tuple.MustParse("folder:f#viewer@user:tom"),
+			},
+			resource:               ONR("folder", "f", "self_view"),
+			subject:                ONR("user", "zed", "..."),
+			expectedPermissionship: v1.ResourceCheckResult_NOT_MEMBER,
+		},
 	}
 
 	for _, tc := range testCases {

@@ -1,0 +1,36 @@
+---
+schema: |+
+  definition user {}
+
+  definition folder {
+    relation parent: folder
+    relation viewer: user
+    relation blocker: user
+    permission alt = viewer - parent->alt
+    permission vis2 = (viewer + parent->vis2) - blocker
+  }
+
+relationships: |-
+  folder:root#viewer@user:tom
+  folder:mid#viewer@user:tom
+  folder:leaf#viewer@user:tom
+  folder:mid#parent@folder:root
+  folder:leaf#parent@folder:mid
+  folder:leaf2#parent@folder:mid
+  folder:t1#viewer@user:tom
+  folder:t2#parent@folder:t1
+  folder:t2#blocker@user:tom
+  folder:t3#parent@folder:t2
+assertions:
+  assertTrue:
+    - "folder:t1#vis2@user:tom"
+    - "folder:root#vis2@user:tom"
+    - "folder:mid#vis2@user:tom"
+    - "folder:leaf2#vis2@user:tom"
+    - "folder:root#alt@user:tom"
+    - "folder:leaf#alt@user:tom"
+  assertFalse:
+    - "folder:t2#vis2@user:tom"
+    - "folder:t3#vis2@user:tom"
+    - "folder:mid#alt@user:tom"
+    - "folder:leaf2#alt@user:tom"
