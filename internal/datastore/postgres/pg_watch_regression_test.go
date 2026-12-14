@@ -61,12 +61,15 @@ type auditBrokenReader struct{ datastore.Reader }
 func (auditBrokenReader) ReadStoredSchema(context.Context) (*datastore.ReadOnlyStoredSchema, error) {
 	return nil, fmt.Errorf("injected schema read failure")
 }
+
 func (*auditFailRead) SnapshotReader(datastore.Revision) datastore.Reader { return auditBrokenReader{} }
+
 func (a *auditFailRead) Watch(ctx context.Context, r datastore.Revision, o datastore.WatchOptions) (<-chan datastore.RevisionChanges, <-chan error) {
 	u, e := a.Datastore.Watch(ctx, r, o)
 	a.stream = u
 	return u, e
 }
+
 func TestStoredSchemaWatchCancelsUnderlyingWatchAfterReadError(t *testing.T) {
 	b := testds.RunPostgresForTesting(t, postgresTestVersion(), false)
 	ds := b.NewDatastore(t, func(_, uri string) datastore.Datastore {
