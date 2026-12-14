@@ -3276,9 +3276,9 @@ const file_core_v1_core_proto_rawDesc = "" +
 	"\asubject\x18\x01 \x01(\v2\x1a.core.v1.ObjectAndRelationR\asubject\x12F\n" +
 	"\x11caveat_expression\x18\x02 \x01(\v2\x19.core.v1.CaveatExpressionR\x10caveatExpression\"D\n" +
 	"\x0eDirectSubjects\x122\n" +
-	"\bsubjects\x18\x01 \x03(\v2\x16.core.v1.DirectSubjectR\bsubjects\"\xb7\x01\n" +
-	"\bMetadata\x12\xaa\x01\n" +
-	"\x10metadata_message\x18\x01 \x03(\v2\x14.google.protobuf.AnyBi\xbaHf\xc8\x01\x01\x92\x01`\b\x01\"\\\xc8\x01\x01\xa2\x01V\x12&type.googleapis.com/impl.v1.DocComment\x12,type.googleapis.com/impl.v1.RelationMetadataR\x0fmetadataMessage\"\x93\x02\n" +
+	"\bsubjects\x18\x01 \x03(\v2\x16.core.v1.DirectSubjectR\bsubjects\"\xb4\x01\n" +
+	"\bMetadata\x12\xa7\x01\n" +
+	"\x10metadata_message\x18\x01 \x03(\v2\x14.google.protobuf.AnyBf\xbaHc\xc8\x01\x01\x92\x01]\b\x01\"Y\xa2\x01V\x12&type.googleapis.com/impl.v1.DocComment\x12,type.googleapis.com/impl.v1.RelationMetadataR\x0fmetadataMessage\"\x93\x02\n" +
 	"\x13NamespaceDefinition\x12\\\n" +
 	"\x04name\x18\x01 \x01(\tBH\xbaHErC(\x80\x012>^([a-z][a-z0-9_]{1,62}[a-z0-9]/)*[a-z][a-z0-9_]{1,62}[a-z0-9]$R\x04name\x12-\n" +
 	"\brelation\x18\x02 \x03(\v2\x11.core.v1.RelationR\brelation\x12-\n" +
@@ -3339,10 +3339,9 @@ const file_core_v1_core_proto_rawDesc = "" +
 	"\fintersection\x18\x02 \x01(\v2\x15.core.v1.SetOperationH\x00R\fintersection\x125\n" +
 	"\texclusion\x18\x03 \x01(\v2\x15.core.v1.SetOperationH\x00R\texclusion\x12@\n" +
 	"\x0fsource_position\x18\x04 \x01(\v2\x17.core.v1.SourcePositionR\x0esourcePositionB\x1a\n" +
-	"\x11rewrite_operation\x12\x05\xbaH\x02\b\x01\"\xcb\x05\n" +
-	"\fSetOperation\x12@\n" +
-	"\x05child\x18\x01 \x03(\v2\x1b.core.v1.SetOperation.ChildB\r\xbaH\n" +
-	"\x92\x01\a\b\x01\"\x03\xc8\x01\x01R\x05child\x1a\xf8\x04\n" +
+	"\x11rewrite_operation\x12\x05\xbaH\x02\b\x01\"\xc6\x05\n" +
+	"\fSetOperation\x12;\n" +
+	"\x05child\x18\x01 \x03(\v2\x1b.core.v1.SetOperation.ChildB\b\xbaH\x05\x92\x01\x02\b\x01R\x05child\x1a\xf8\x04\n" +
 	"\x05Child\x127\n" +
 	"\x05_this\x18\x01 \x01(\v2 .core.v1.SetOperation.Child.ThisH\x00R\x04This\x12E\n" +
 	"\x10computed_userset\x18\x02 \x01(\v2\x18.core.v1.ComputedUsersetH\x00R\x0fcomputedUserset\x12C\n" +
