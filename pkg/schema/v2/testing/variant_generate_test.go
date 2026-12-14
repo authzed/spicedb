@@ -377,20 +377,26 @@ func TestGenerateVariantWithMutationCount(t *testing.T) {
 }
 
 func TestGenerateVariantWithMutationKindWeight(t *testing.T) {
-	weighted, total := 0, 0
+	counts := map[MutationKind]int{}
 
 	rapid.Check(t, func(t *rapid.T) {
 		base, _ := GenerateSchema(t)
 		v := GenerateVariant(t, base, WithMutationKindWeight(AddUnionChild, 50), WithMutationCount(1, 1))
 		requireVariantProperties(t, v)
 
-		total++
-		if v.Mutations[0].Kind == AddUnionChild {
-			weighted++
-		}
+		counts[v.Mutations[0].Kind]++
 	})
 
-	require.Greater(t, weighted*2, total, "expected most variants to add a union child")
+	// rapid's draws favor the first elements of the list a kind is sampled from, so a weight
+	// makes a kind more likely without making its share proportional: against ten kinds of
+	// weight 1, a weight of 50 gets AddUnionChild chosen about half of the time, not five
+	// sixths. A test that it is chosen most of the time fails on about one run in six, so test
+	// instead that it is chosen more often than any other kind.
+	for kind, count := range counts {
+		if kind != AddUnionChild {
+			require.Greater(t, counts[AddUnionChild], count, "expected more variants to add a union child than to %s", kind)
+		}
+	}
 }
 
 func TestGenerateVariantWithMutationKindWeightOfZero(t *testing.T) {

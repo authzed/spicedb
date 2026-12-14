@@ -49,7 +49,6 @@ func (dst *datastoreTester) createDatastore(tb testing.TB, revisionParameters te
 			TablePrefix(dst.prefix),
 			DebugAnalyzeBeforeStatistics(),
 			OverrideLockWaitTimeout(1),
-			MaxRetries(3),
 		)
 		require.NoError(tb, err)
 		return indexcheck.WrapWithIndexCheckingDatastoreProxyIfApplicable(ds)

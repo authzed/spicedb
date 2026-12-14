@@ -63,6 +63,18 @@ func TestCheckIsLatestVersionErrors(t *testing.T) {
 		require.Nil(t, release)
 	})
 
+	t.Run("latest release has invalid version", func(t *testing.T) {
+		state, version, release, err := CheckIsLatestVersion(t.Context(), func() (string, error) {
+			return "v1.0.0", nil
+		}, func(ctx context.Context) (*Release, error) {
+			return &Release{Version: ""}, nil
+		})
+		require.ErrorContains(t, err, "invalid version")
+		require.Equal(t, Unknown, state)
+		require.Equal(t, "v1.0.0", version)
+		require.Nil(t, release)
+	})
+
 	t.Run("getLatestRelease error", func(t *testing.T) {
 		state, version, release, err := CheckIsLatestVersion(t.Context(), func() (string, error) {
 			return "v1.0.0", nil

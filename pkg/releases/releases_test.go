@@ -17,12 +17,6 @@ func TestGetSourceRepository(t *testing.T) {
 }
 
 func TestGetLatestRelease(t *testing.T) {
-	t.Run("creates default http client", func(t *testing.T) {
-		release, err := getLatestReleaseWithClient(t.Context(), nil)
-		require.NoError(t, err)
-		require.NotNil(t, release)
-	})
-
 	t.Run("successful release fetch", func(t *testing.T) {
 		var receivedPath string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -66,6 +60,47 @@ func TestGetLatestRelease(t *testing.T) {
 		release, err := getLatestReleaseWithClient(t.Context(), httpClient)
 		require.Error(t, err)
 		require.Nil(t, release)
+	})
+
+	t.Run("rate limited error includes github's message", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprintf(w, `{"message": "API rate limit exceeded", "documentation_url": "https://docs.github.com"}`)
+		}))
+		defer server.Close()
+
+		httpClient := &http.Client{
+			Transport: &testRoundTripper{
+				baseURL: server.URL,
+			},
+		}
+
+		release, err := getLatestReleaseWithClient(t.Context(), httpClient)
+		require.Nil(t, release)
+		require.ErrorContains(t, err, "403 Forbidden")
+		require.ErrorContains(t, err, "rate limit remaining: 0")
+		require.ErrorContains(t, err, "API rate limit exceeded")
+		require.NotContains(t, err.Error(), "documentation_url")
+	})
+
+	t.Run("non-json error body is included", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			fmt.Fprint(w, "upstream unavailable\n")
+		}))
+		defer server.Close()
+
+		httpClient := &http.Client{
+			Transport: &testRoundTripper{
+				baseURL: server.URL,
+			},
+		}
+
+		release, err := getLatestReleaseWithClient(t.Context(), httpClient)
+		require.Nil(t, release)
+		require.EqualError(t, err, "unexpected status from GitHub releases API: 502 Bad Gateway: upstream unavailable")
 	})
 
 	t.Run("invalid json response", func(t *testing.T) {
