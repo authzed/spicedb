@@ -61,6 +61,12 @@ type RevisionChanges struct {
 	// DeletedCaveats are any caveats that were deleted.
 	DeletedCaveats []string
 
+	// StoredSchemaChanged, if true, indicates that the unified stored schema was
+	// written at this revision. Only set if WatchStoredSchema was requested. The
+	// definitions that changed are not included; callers must read the stored
+	// schema at the revision to determine them.
+	StoredSchemaChanged bool
+
 	// IsCheckpoint, if true, indicates that the datastore has reported all changes
 	// up until and including the Revision and that no additional schema updates can
 	// have occurred before this point.
@@ -91,6 +97,10 @@ func (rc RevisionChanges) DebugString() string {
 
 	for _, caveat := range rc.DeletedCaveats {
 		fmt.Fprintf(&debugString, "DeletedCaveat: %s\n", caveat)
+	}
+
+	if rc.StoredSchemaChanged {
+		debugString.WriteString("StoredSchemaChanged\n")
 	}
 
 	return debugString.String()
@@ -202,12 +212,9 @@ func (rf RelationshipsFilter) Test(relationship tuple.Relationship) bool {
 		return false
 	}
 
-	if len(rf.OptionalSubjectsSelectors) > 0 {
-		for _, selector := range rf.OptionalSubjectsSelectors {
-			if selector.Test(relationship.Subject) {
-				return true
-			}
-		}
+	if len(rf.OptionalSubjectsSelectors) > 0 && !slices.ContainsFunc(rf.OptionalSubjectsSelectors, func(selector SubjectsSelector) bool {
+		return selector.Test(relationship.Subject)
+	}) {
 		return false
 	}
 
@@ -399,6 +406,11 @@ type SubjectsSelector struct {
 	// OptionalSubjectIds are the IDs of the subjects to find. If nil or empty, any subject ID will be allowed.
 	OptionalSubjectIds []string
 
+	// OptionalExcludedSubjectIds are the IDs of subjects to exclude. If nil or empty, no subject
+	// ID is excluded. Applied in addition to OptionalSubjectIds. Exclusion is a filter and does
+	// not narrow the index range a datastore scans.
+	OptionalExcludedSubjectIds []string
+
 	// RelationFilter is the filter to use for the relation(s) of the subjects. If neither field
 	// is set, any relation is allowed.
 	RelationFilter SubjectRelationFilter
@@ -411,6 +423,10 @@ func (ss SubjectsSelector) Test(subject tuple.ObjectAndRelation) bool {
 	}
 
 	if len(ss.OptionalSubjectIds) > 0 && !slices.Contains(ss.OptionalSubjectIds, subject.ObjectID) {
+		return false
+	}
+
+	if slices.Contains(ss.OptionalExcludedSubjectIds, subject.ObjectID) {
 		return false
 	}
 
@@ -665,6 +681,14 @@ const (
 	WatchRelationships WatchContent = 1 << 0
 	WatchSchema        WatchContent = 1 << 1
 	WatchCheckpoints   WatchContent = 1 << 2
+
+	// WatchStoredSchema watches for writes to the unified stored schema, emitting
+	// changes with StoredSchemaChanged set. WatchSchema, by contrast, emits the
+	// definitions changed in the legacy per-definition schema storage.
+	//
+	// Callers should generally watch via the DataLayer with WatchSchema, which
+	// selects the correct source based on its schema mode.
+	WatchStoredSchema WatchContent = 1 << 3
 )
 
 // WatchOptions are options for a Watch call.
@@ -958,6 +982,32 @@ type UnwrappableDatastore interface {
 type EngineIdentifiable interface {
 	// EngineName returns the datastore engine name, e.g. "postgres".
 	EngineName() string
+}
+
+// RelationshipQuerier queries relationships.
+type RelationshipQuerier interface {
+	// QueryRelationships reads relationships, starting from the resource side.
+	QueryRelationships(ctx context.Context, filter RelationshipsFilter, opts ...options.QueryOptionsOption) (RelationshipIterator, error)
+
+	// ReverseQueryRelationships reads relationships, starting from the subject.
+	ReverseQueryRelationships(ctx context.Context, subjectsFilter SubjectsFilter, opts ...options.ReverseQueryOptionsOption) (RelationshipIterator, error)
+}
+
+// CreatedRelationshipsReader is optionally implemented by datastores that can query the
+// relationships created after a revision. Use UnwrapAs to find it behind wrapping proxies.
+//
+// A schema write uses it to check, under the schema lock, only the relationships created since
+// it checked all relationships at a snapshot. That is correct only if, once a transaction holds
+// the schema hash lock exclusively, no relationship write carrying the old schema hash can commit
+// until that transaction does. Implement it only for datastores whose schema hash lock blocks
+// such writes (Postgres and MySQL), not for those that rely on serializable conflict detection
+// instead (CRDB).
+type CreatedRelationshipsReader interface {
+	// RelationshipsCreatedAfter returns a querier over the live, unexpired relationships created
+	// by transactions that the given revision does not include. Each query reads the primary as
+	// of the query, not at a snapshot, so it sees writes that the snapshot of a transaction open
+	// during the query does not.
+	RelationshipsCreatedAfter(revision Revision) (RelationshipQuerier, error)
 }
 
 // UnwrapAs recursively attempts to unwrap the datastore into the specified type

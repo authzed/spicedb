@@ -353,6 +353,14 @@ func newPostgresDatastore(
 		return nil, spiceerrors.MustBugf("strict read mode is not supported on primary instances")
 	}
 
+	// Strict reads that check the replica first send the check and the read as
+	// one batch (see checkThenRead). A query interceptor has no method for
+	// batches, so when one is configured those reads keep the inline guard,
+	// which it intercepts.
+	if config.queryInterceptor == nil {
+		datastore.strictReadBatcher = readPool
+	}
+
 	if isPrimary {
 		datastore.writePool = pgxcommon.MustNewInterceptorPooler(writePool, config.queryInterceptor)
 	}
@@ -406,6 +414,7 @@ type pgDatastore struct {
 	watchEnabled                   bool
 	isPrimary                      bool
 	inStrictReadMode               bool
+	strictReadBatcher              batchSender
 	schema                         common.SchemaInformation
 	includeQueryParametersInTraces bool
 
@@ -438,7 +447,7 @@ func (pgd *pgDatastore) SnapshotReader(revRaw datastore.Revision) datastore.Read
 
 	queryFuncs := pgxcommon.QuerierFuncsFor(pgd.readPool)
 	if pgd.inStrictReadMode {
-		queryFuncs = strictReaderQueryFuncs{wrapped: queryFuncs, revision: rev}
+		queryFuncs = strictReaderQueryFuncs{wrapped: queryFuncs, batcher: pgd.strictReadBatcher, revision: rev}
 	}
 
 	executor := common.QueryRelationshipsExecutor{

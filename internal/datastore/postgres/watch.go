@@ -61,6 +61,11 @@ var (
 		schema.ColCreatedXid,
 		schema.ColDeletedXid,
 	).From(schema.TableCaveat)
+
+	// A row is added to schema_revision by every write of the unified stored schema.
+	queryChangedStoredSchema = psql.Select(
+		schema.ColCreatedXid,
+	).From("schema_revision")
 )
 
 func (pgd *pgDatastore) Watch(
@@ -167,19 +172,8 @@ func (pgd *pgDatastore) Watch(
 					}
 				}
 
-				// In order to make progress, we need to ensure that any seen transactions here are
-				// marked as done in the revision given back to Postgres on the next iteration. We pick
-				// the *last* transaction to start, as it should encompass all completed transactions
-				// except those running concurrently, which is handled by calling markComplete on the other
-				// transactions.
-				currentTxn = newTxns[len(newTxns)-1]
-				for _, newTx := range newTxns {
-					currentTxn = postgresRevision{
-						snapshot:                      currentTxn.snapshot.markComplete(newTx.optionalTxID.Uint64),
-						optionalTxID:                  currentTxn.optionalTxID,
-						optionalInexactNanosTimestamp: currentTxn.optionalInexactNanosTimestamp,
-					}
-				}
+				// The next poll starts from a snapshot that sees every transaction delivered so far.
+				currentTxn = mergeWatchRevisions(currentTxn, newTxns)
 
 				// If checkpoints were requested, output a checkpoint. While the Postgres datastore does not
 				// move revisions forward outside of changes, these could be necessary if the caller is
@@ -205,6 +199,38 @@ func (pgd *pgDatastore) Watch(
 	}()
 
 	return updates, errs
+}
+
+// mergeWatchRevisions returns the revision after a poll that read newTxns, in commit
+// timestamp order, starting from current. Its snapshot combines:
+//   - the current snapshot. The snapshot of a transaction read in this poll may not
+//     see a shorter transaction that started after it and was delivered by an
+//     earlier poll: restarting from it would deliver that transaction again.
+//   - the snapshot of each transaction read in this poll, which sees that
+//     transaction as complete. It sees only transactions that committed before that
+//     transaction started, and this poll or an earlier one delivered them.
+func mergeWatchRevisions(current postgresRevision, newTxns []postgresRevision) postgresRevision {
+	lastTxn := newTxns[len(newTxns)-1]
+	seen := current.snapshot
+	for _, newTx := range newTxns {
+		seen = seen.markCompleteFrom(newTx.snapshot)
+	}
+	merged := postgresRevision{
+		snapshot:                      seen,
+		optionalTxID:                  lastTxn.optionalTxID,
+		optionalInexactNanosTimestamp: lastTxn.optionalInexactNanosTimestamp,
+	}
+	// A standby that has replayed lastTxn's commit holds everything its own
+	// snapshot sees, because those transactions committed before lastTxn
+	// started. Nothing proves the same for transactions only the current
+	// snapshot or another transaction in this poll saw: their commit records
+	// can follow lastTxn's in the WAL even when they became visible on the
+	// primary first. When the checkpoint sees more than lastTxn's own snapshot,
+	// use the inline replica guard for reads at this revision.
+	if len(newTxns) > 1 || !seen.Equal(lastTxn.snapshot) {
+		merged.optionalTxID = xid8{}
+	}
+	return merged
 }
 
 func (pgd *pgDatastore) getNewRevisions(ctx context.Context, afterTX postgresRevision) ([]postgresRevision, error) {
@@ -297,6 +323,14 @@ func (pgd *pgDatastore) loadChanges(ctx context.Context, revisions []postgresRev
 	// Load caveat changes.
 	if options.Content&datastore.WatchSchema == datastore.WatchSchema {
 		err := pgd.loadCaveatChanges(ctx, xmin, xmax, txidToRevision, filter, tracked)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// Load stored schema changes.
+	if options.Content&datastore.WatchStoredSchema == datastore.WatchStoredSchema {
+		err := pgd.loadStoredSchemaChanges(ctx, xmin, xmax, txidToRevision, filter, tracked)
 		if err != nil {
 			return nil, err
 		}
@@ -515,6 +549,40 @@ func (pgd *pgDatastore) loadCaveatChanges(ctx context.Context, xmin uint64, xmax
 		}
 	}
 	if changes.Err() != nil {
+		return fmt.Errorf("unable to load changes for XID: %w", err)
+	}
+	return nil
+}
+
+func (pgd *pgDatastore) loadStoredSchemaChanges(ctx context.Context, xmin uint64, xmax uint64, txidToRevision map[uint64]postgresRevision, filter map[uint64]int, tracked *common.Changes[postgresRevision, uint64]) error {
+	sql, args, err := queryChangedStoredSchema.Where(sq.And{
+		sq.LtOrEq{schema.ColCreatedXid: xmax},
+		sq.GtOrEq{schema.ColCreatedXid: xmin},
+	}).ToSql()
+	if err != nil {
+		return fmt.Errorf("unable to prepare changes SQL: %w", err)
+	}
+
+	changes, err := pgd.readPool.Query(ctx, sql, args...)
+	if err != nil {
+		return fmt.Errorf("unable to load changes for XID: %w", err)
+	}
+
+	defer changes.Close()
+
+	for changes.Next() {
+		var createdXID xid8
+		if err := changes.Scan(&createdXID); err != nil {
+			return fmt.Errorf("unable to parse changed stored schema: %w", err)
+		}
+
+		if _, found := filter[createdXID.Uint64]; found {
+			if err := tracked.AddStoredSchemaChange(ctx, txidToRevision[createdXID.Uint64]); err != nil {
+				return err
+			}
+		}
+	}
+	if err := changes.Err(); err != nil {
 		return fmt.Errorf("unable to load changes for XID: %w", err)
 	}
 	return nil

@@ -34,3 +34,26 @@ func (f forcedIndex) SortOrder() options.SortOrder {
 }
 
 var _ common.IndexingHint = forcedIndex{}
+
+// sortOrderHint is an index hint that sets the sort order without forcing an index.
+type sortOrderHint struct {
+	sortOrder options.SortOrder
+}
+
+func (s sortOrderHint) FromSQLSuffix() (string, error) {
+	return "", nil
+}
+
+func (s sortOrderHint) FromTable(existingTableName string) (string, error) {
+	return existingTableName, nil
+}
+
+func (s sortOrderHint) SQLPrefix() (string, error) {
+	return "", nil
+}
+
+func (s sortOrderHint) SortOrder() options.SortOrder {
+	return s.sortOrder
+}
+
+var _ common.IndexingHint = sortOrderHint{}

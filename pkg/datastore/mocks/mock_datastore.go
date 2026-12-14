@@ -2611,6 +2611,109 @@ func (mr *MockEngineIdentifiableMockRecorder) EngineName() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EngineName", reflect.TypeOf((*MockEngineIdentifiable)(nil).EngineName))
 }
 
+// MockRelationshipQuerier is a mock of RelationshipQuerier interface.
+type MockRelationshipQuerier struct {
+	ctrl     *gomock.Controller
+	recorder *MockRelationshipQuerierMockRecorder
+	isgomock struct{}
+}
+
+// MockRelationshipQuerierMockRecorder is the mock recorder for MockRelationshipQuerier.
+type MockRelationshipQuerierMockRecorder struct {
+	mock *MockRelationshipQuerier
+}
+
+// NewMockRelationshipQuerier creates a new mock instance.
+func NewMockRelationshipQuerier(ctrl *gomock.Controller) *MockRelationshipQuerier {
+	mock := &MockRelationshipQuerier{ctrl: ctrl}
+	mock.recorder = &MockRelationshipQuerierMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockRelationshipQuerier) EXPECT() *MockRelationshipQuerierMockRecorder {
+	return m.recorder
+}
+
+// QueryRelationships mocks base method.
+func (m *MockRelationshipQuerier) QueryRelationships(ctx context.Context, filter datastore.RelationshipsFilter, opts ...options.QueryOptionsOption) (datastore.RelationshipIterator, error) {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, filter}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "QueryRelationships", varargs...)
+	ret0, _ := ret[0].(datastore.RelationshipIterator)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// QueryRelationships indicates an expected call of QueryRelationships.
+func (mr *MockRelationshipQuerierMockRecorder) QueryRelationships(ctx, filter any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, filter}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "QueryRelationships", reflect.TypeOf((*MockRelationshipQuerier)(nil).QueryRelationships), varargs...)
+}
+
+// ReverseQueryRelationships mocks base method.
+func (m *MockRelationshipQuerier) ReverseQueryRelationships(ctx context.Context, subjectsFilter datastore.SubjectsFilter, opts ...options.ReverseQueryOptionsOption) (datastore.RelationshipIterator, error) {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, subjectsFilter}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "ReverseQueryRelationships", varargs...)
+	ret0, _ := ret[0].(datastore.RelationshipIterator)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReverseQueryRelationships indicates an expected call of ReverseQueryRelationships.
+func (mr *MockRelationshipQuerierMockRecorder) ReverseQueryRelationships(ctx, subjectsFilter any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, subjectsFilter}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReverseQueryRelationships", reflect.TypeOf((*MockRelationshipQuerier)(nil).ReverseQueryRelationships), varargs...)
+}
+
+// MockCreatedRelationshipsReader is a mock of CreatedRelationshipsReader interface.
+type MockCreatedRelationshipsReader struct {
+	ctrl     *gomock.Controller
+	recorder *MockCreatedRelationshipsReaderMockRecorder
+	isgomock struct{}
+}
+
+// MockCreatedRelationshipsReaderMockRecorder is the mock recorder for MockCreatedRelationshipsReader.
+type MockCreatedRelationshipsReaderMockRecorder struct {
+	mock *MockCreatedRelationshipsReader
+}
+
+// NewMockCreatedRelationshipsReader creates a new mock instance.
+func NewMockCreatedRelationshipsReader(ctrl *gomock.Controller) *MockCreatedRelationshipsReader {
+	mock := &MockCreatedRelationshipsReader{ctrl: ctrl}
+	mock.recorder = &MockCreatedRelationshipsReaderMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockCreatedRelationshipsReader) EXPECT() *MockCreatedRelationshipsReaderMockRecorder {
+	return m.recorder
+}
+
+// RelationshipsCreatedAfter mocks base method.
+func (m *MockCreatedRelationshipsReader) RelationshipsCreatedAfter(revision datastore.Revision) (datastore.RelationshipQuerier, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RelationshipsCreatedAfter", revision)
+	ret0, _ := ret[0].(datastore.RelationshipQuerier)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RelationshipsCreatedAfter indicates an expected call of RelationshipsCreatedAfter.
+func (mr *MockCreatedRelationshipsReaderMockRecorder) RelationshipsCreatedAfter(revision any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RelationshipsCreatedAfter", reflect.TypeOf((*MockCreatedRelationshipsReader)(nil).RelationshipsCreatedAfter), revision)
+}
+
 // MockRevision is a mock of Revision interface.
 type MockRevision struct {
 	ctrl     *gomock.Controller
