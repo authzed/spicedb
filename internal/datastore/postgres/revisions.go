@@ -269,7 +269,12 @@ func (pgd *pgDatastore) getHeadRevisionFromTxnTable(ctx context.Context, querier
 	}
 	snapshot = snapshot.markComplete(headXID.Uint64)
 
-	return &postgresRevision{snapshot: snapshot, optionalTxID: headXID}, schemaHash, nil
+	// The revision carries no transaction ID. A strict read at a revision with a
+	// transaction ID accepts a replica that reports that transaction committed, which
+	// proves the replica holds the revision only when everything the revision sees
+	// committed before that transaction. The transactions marked complete above
+	// committed after the head transaction.
+	return &postgresRevision{snapshot: snapshot}, schemaHash, nil
 }
 
 func (pgd *pgDatastore) CheckRevision(ctx context.Context, revisionRaw datastore.Revision) error {
