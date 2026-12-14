@@ -23,17 +23,78 @@ import (
 
 const testTimedelta = 1 * time.Second
 
-// TestConsistencyWithSelfKeyword exercises the `self` keyword schema, which
+type selfKeywordLookupResources struct {
+	resourceRelation    tuple.RelationReference
+	subjectID           string
+	expectedResourceIDs []string
+}
+
+type selfKeywordLookupSubjects struct {
+	resource           tuple.ObjectAndRelation
+	expectedSubjectIDs []string
+}
+
+// TestConsistencyWithSelfKeyword exercises schemas using the `self` keyword, which
 // cannot flow through the generic consistency suite (TestConsistencyPerDatastore)
 // because the integration test harness can't deal with logic that doesn't have a
 // concrete relation associated with it as of time of writing. It runs against the
 // in-memory datastore only, as the behavior under test is engine-independent.
-// TODO: remove this test and rename self.yaml.skip to self.yaml
+// TODO: remove this test and rename the self*.yaml.skip files to drop the .skip suffix
 func TestConsistencyWithSelfKeyword(t *testing.T) {
+	testCases := []struct {
+		file            string
+		lookupResources []selfKeywordLookupResources
+		lookupSubjects  []selfKeywordLookupSubjects
+	}{
+		{
+			file: "testconfigs/self.yaml.skip",
+			lookupResources: []selfKeywordLookupResources{
+				// alice is related to herself and to bob
+				{tuple.RelationReference{ObjectType: "user", Relation: "me_or_related"}, "alice", []string{"alice", "bob"}},
+				// bob is related only to himself
+				{tuple.RelationReference{ObjectType: "user", Relation: "me_or_related"}, "bob", []string{"bob"}},
+			},
+			lookupSubjects: []selfKeywordLookupSubjects{
+				{tuple.ONR("user", "alice", "me_or_related"), []string{"alice"}},
+				{tuple.ONR("user", "bob", "me_or_related"), []string{"bob", "alice"}},
+			},
+		},
+		{
+			file: "testconfigs/selfsetoperations.yaml.skip",
+			lookupResources: []selfKeywordLookupResources{
+				// self in an intersection, reached through an arrow: only tom has the role
+				{tuple.RelationReference{ObjectType: "meeting", Relation: "edit"}, "tom", []string{"m1", "m2"}},
+				{tuple.RelationReference{ObjectType: "meeting", Relation: "edit"}, "fred", []string{}},
+				{tuple.RelationReference{ObjectType: "user", Relation: "as_participant"}, "tom", []string{"tom"}},
+				{tuple.RelationReference{ObjectType: "user", Relation: "as_participant"}, "fred", []string{}},
+				// self in an exclusion: fred is blocked
+				{tuple.RelationReference{ObjectType: "user", Relation: "eligible"}, "tom", []string{"tom"}},
+				{tuple.RelationReference{ObjectType: "user", Relation: "eligible"}, "fred", []string{}},
+			},
+			lookupSubjects: []selfKeywordLookupSubjects{
+				{tuple.ONR("meeting", "m2", "edit"), []string{"tom"}},
+				{tuple.ONR("meeting", "m3", "edit"), []string{}},
+				{tuple.ONR("user", "tom", "as_participant"), []string{"tom"}},
+				{tuple.ONR("user", "tom", "eligible"), []string{"tom"}},
+				{tuple.ONR("user", "fred", "eligible"), []string{}},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		for _, lrVersion := range []string{"lr2", "lr3"} {
+			t.Run(tc.file+"/"+lrVersion, func(t *testing.T) {
+				runSelfKeywordConsistency(t, tc.file, lrVersion, tc.lookupResources, tc.lookupSubjects)
+			})
+		}
+	}
+}
+
+func runSelfKeywordConsistency(t *testing.T, file string, lrVersion string, lookupResources []selfKeywordLookupResources, lookupSubjects []selfKeywordLookupSubjects) {
 	options := []server.ConfigOption{
 		server.WithDispatchChunkSize(5),
 		server.WithEnableExperimentalLookupResources(true),
-		server.WithExperimentalLookupResourcesVersion("lr3"),
+		server.WithExperimentalLookupResourcesVersion(lrVersion),
 	}
 
 	ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, testTimedelta, memdb.DisableGC)
@@ -43,7 +104,7 @@ func TestConsistencyWithSelfKeyword(t *testing.T) {
 	dsCtx := datalayer.ContextWithHandle(t.Context())
 	require.NoError(t, datalayer.SetInContext(dsCtx, dl))
 
-	populated, _, err := validationfile.PopulateFromFiles(t.Context(), dl, types.Default.TypeSet, []string{"testconfigs/self.yaml.skip"})
+	populated, _, err := validationfile.PopulateFromFiles(t.Context(), dl, types.Default.TypeSet, []string{file})
 	require.NoError(t, err)
 
 	connections := testserver.TestClusterWithDispatch(t, 1, ds, options...)
@@ -101,105 +162,40 @@ func TestConsistencyWithSelfKeyword(t *testing.T) {
 	// We skip validating expansion subjects for this case
 
 	// Validate lookup resources manually for this schema
-
-	// Look for resources for alice
-	foundResources, _, err := vctx.ServiceTester.LookupResources(
-		t.Context(),
-		tuple.RelationReference{
-			ObjectType: "user",
-			Relation:   "me_or_related",
-		},
-		tuple.ObjectAndRelation{
-			ObjectType: "user",
-			ObjectID:   "alice",
-			Relation:   tuple.Ellipsis,
-		},
-		vctx.Revision,
-		nil,
-		10,
-		nil,
-	)
-	require.NoError(t, err)
-	resourceIds := make([]string, 0, len(foundResources))
-	for _, resource := range foundResources {
-		resourceIds = append(resourceIds, resource.ResourceObjectId)
+	for _, lr := range lookupResources {
+		foundResources, _, err := vctx.ServiceTester.LookupResources(
+			t.Context(),
+			lr.resourceRelation,
+			tuple.ONR("user", lr.subjectID, tuple.Ellipsis),
+			vctx.Revision,
+			nil,
+			10,
+			nil,
+		)
+		require.NoError(t, err)
+		resourceIDs := make([]string, 0, len(foundResources))
+		for _, resource := range foundResources {
+			resourceIDs = append(resourceIDs, resource.ResourceObjectId)
+		}
+		require.ElementsMatch(t, lr.expectedResourceIDs, resourceIDs, "unexpected resources for %s#%s and subject user:%s", lr.resourceRelation.ObjectType, lr.resourceRelation.Relation, lr.subjectID)
 	}
-
-	// We expect that alice is related to himself and bob
-	require.ElementsMatch(t, []string{"alice", "bob"}, resourceIds, "expected both bob and alice as resources")
-
-	// Look for resources for alice
-	foundResources, _, err = vctx.ServiceTester.LookupResources(
-		t.Context(),
-		tuple.RelationReference{
-			ObjectType: "user",
-			Relation:   "me_or_related",
-		},
-		tuple.ObjectAndRelation{
-			ObjectType: "user",
-			ObjectID:   "bob",
-			Relation:   tuple.Ellipsis,
-		},
-		vctx.Revision,
-		nil,
-		10,
-		nil,
-	)
-	require.NoError(t, err)
-	resourceIds = make([]string, 0, len(foundResources))
-	for _, resource := range foundResources {
-		resourceIds = append(resourceIds, resource.ResourceObjectId)
-	}
-
-	// We expect that bob is related only to himself
-	require.ElementsMatch(t, []string{"bob"}, resourceIds, "expected just bob as resource")
 
 	// Validate lookup subjects manually for this schema
-	// Look for subjects for alice
-	foundSubjects, err := vctx.ServiceTester.LookupSubjects(
-		t.Context(),
-		tuple.ObjectAndRelation{
-			ObjectType: "user",
-			ObjectID:   "alice",
-			Relation:   "me_or_related",
-		},
-		tuple.RelationReference{
-			ObjectType: "user",
-		},
-		vctx.Revision,
-		nil,
-	)
-	require.NoError(t, err)
-	subjectIds := make([]string, 0, len(foundSubjects))
-	for _, subject := range foundSubjects {
-		subjectIds = append(subjectIds, subject.Subject.SubjectObjectId)
+	for _, ls := range lookupSubjects {
+		foundSubjects, err := vctx.ServiceTester.LookupSubjects(
+			t.Context(),
+			ls.resource,
+			tuple.RelationReference{ObjectType: "user"},
+			vctx.Revision,
+			nil,
+		)
+		require.NoError(t, err)
+		subjectIDs := make([]string, 0, len(foundSubjects))
+		for _, subject := range foundSubjects {
+			subjectIDs = append(subjectIDs, subject.Subject.SubjectObjectId)
+		}
+		require.ElementsMatch(t, ls.expectedSubjectIDs, subjectIDs, "unexpected subjects for %s", tuple.StringONR(ls.resource))
 	}
-
-	// We expect that alice is related to himself
-	require.ElementsMatch(t, []string{"alice"}, subjectIds, "expected just alice as subject")
-
-	// Look for subjects for bob
-	foundSubjects, err = vctx.ServiceTester.LookupSubjects(
-		t.Context(),
-		tuple.ObjectAndRelation{
-			ObjectType: "user",
-			ObjectID:   "bob",
-			Relation:   "me_or_related",
-		},
-		tuple.RelationReference{
-			ObjectType: "user",
-		},
-		vctx.Revision,
-		nil,
-	)
-	require.NoError(t, err)
-	subjectIds = make([]string, 0, len(foundSubjects))
-	for _, subject := range foundSubjects {
-		subjectIds = append(subjectIds, subject.Subject.SubjectObjectId)
-	}
-
-	// We expect that bob is related to himself and to alice
-	require.ElementsMatch(t, []string{"bob", "alice"}, subjectIds, "expected bob and alice as subjects")
 
 	// We skip validating the development expected relations for this schema
 
