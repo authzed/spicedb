@@ -51,6 +51,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Validation: `ValidateSubjectID` now rejects malformed subject IDs, such as one containing a space. The subject ID pattern has a top-level alternation for the public wildcard, and the standalone validation regex was compiled as `^%s$` without a group, so it only anchored the start and accepted any ID that began with an allowed character, even though the tuple parser rejects the same value. The regex now anchors the whole pattern. (https://github.com/authzed/spicedb/issues/3481)
 - Postgres: Watch no longer delivers transactions again and again, with checkpoints going back, when a short transaction starts after a long one and commits before it. Each poll now starts from the snapshots already seen, combined, instead of the snapshot of the last transaction it read. (https://github.com/authzed/spicedb/issues/3531)
 
+## [1.57.2] - 2026-12-14
+### Fixed
+- Caching: a permission that subtracts a parenthesized expression, such as `a - (b + c)`, no longer shares a dispatch cache entry with a permission that has a different meaning over the same relations, such as `a & (b + c)`. The canonical cache key of the exclusion was computed without negating the subtracted expression, so with the dispatch cache enabled a check of one permission could be answered with the cached result of the other. Keys computed by earlier versions and stored in the schema are no longer used; equivalent permissions in a definition share cache entries again once that definition is next changed. (https://github.com/authzed/spicedb/security/advisories/GHSA-4342-4fvm-jj66)
+- LookupSubjects, wildcards, and caveats: When a permission unions two wildcards and one of them is caveated, LookupSubjects no longer drops the other wildcard's exclusion set and now correctly returns exclusions. (https://github.com/authzed/spicedb/security/advisories/GHSA-6qhq-x5q6-h5cm)
+
 ## [1.57.1] - 2026-11-10
 ### Fixed
 - Expiration: Non-terminal sibling relations can no longer result in incorrect Check responses for a relationship whose expiration time was in the past. (https://github.com/authzed/spicedb/security/advisories/GHSA-w278-32qg-48q5)
@@ -3776,7 +3781,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Changed
 - First release.
 
-[Unreleased]: https://github.com/authzed/spicedb/compare/v1.57.1...HEAD
+[Unreleased]: https://github.com/authzed/spicedb/compare/v1.57.2...HEAD
+[1.57.2]: https://github.com/authzed/spicedb/compare/v1.57.1...v1.57.2
 [1.57.1]: https://github.com/authzed/spicedb/compare/v1.57.0...v1.57.1
 [1.57.0]: https://github.com/authzed/spicedb/compare/v1.56.2...v1.57.0
 [1.56.2]: https://github.com/authzed/spicedb/compare/v1.56.1...v1.56.2
