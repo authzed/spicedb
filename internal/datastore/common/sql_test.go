@@ -246,6 +246,37 @@ func TestSchemaQueryFilterer(t *testing.T) {
 			},
 		},
 		{
+			name: "subjects filter with single excluded ID",
+			run: func(filterer SchemaQueryFilterer) SchemaQueryFilterer {
+				return filterer.MustFilterWithSubjectsSelectors(datastore.SubjectsSelector{
+					OptionalSubjectType:        "somesubjectype",
+					OptionalExcludedSubjectIds: []string{"*"},
+				})
+			},
+			expectedForTuple: expected{
+				sql:  "SELECT * WHERE ((subject_ns = ? AND subject_object_id NOT IN (?))) AND (expiration IS NULL OR expiration > NOW())",
+				args: []any{"somesubjectype", "*"},
+				// The excluded ID must not be recorded as the known subject_object_id.
+				staticCols: []string{"subject_ns"},
+			},
+		},
+		{
+			name: "subjects filter with single ID and excluded ID",
+			run: func(filterer SchemaQueryFilterer) SchemaQueryFilterer {
+				return filterer.MustFilterWithSubjectsSelectors(datastore.SubjectsSelector{
+					OptionalSubjectType:        "somesubjectype",
+					OptionalSubjectIds:         []string{"somesubjectid"},
+					OptionalExcludedSubjectIds: []string{"*"},
+				})
+			},
+			expectedForTuple: expected{
+				sql:  "SELECT * WHERE ((subject_ns = ? AND subject_object_id IN (?) AND subject_object_id NOT IN (?))) AND (expiration IS NULL OR expiration > NOW())",
+				args: []any{"somesubjectype", "somesubjectid", "*"},
+				// The value recorded from OptionalSubjectIds still holds.
+				staticCols: []string{"subject_ns", "subject_object_id"},
+			},
+		},
+		{
 			name: "subjects filter with single ellipsis relation",
 			run: func(filterer SchemaQueryFilterer) SchemaQueryFilterer {
 				return filterer.MustFilterWithSubjectsSelectors(datastore.SubjectsSelector{
@@ -1109,6 +1140,20 @@ func TestExecuteQuery(t *testing.T) {
 			expectedSQL:            "SELECT ns, object_id, relation, subject_ns, subject_relation, caveat, caveat_context, expiration FROM relationtuples WHERE subject_ns = ? AND subject_object_id = ? AND subject_ns = ? AND subject_object_id = ? AND (expiration IS NULL OR expiration > NOW())",
 			expectedArgs:           []any{"subns", "subid", "anothersubns", "subid"},
 			expectedStaticColCount: 1,
+		},
+		{
+			name: "filter by static resource type, relation, subject type and subject relation, excluding the wildcard subject ID",
+			run: func(filterer SchemaQueryFilterer) SchemaQueryFilterer {
+				return filterer.FilterToResourceType("sometype").FilterToRelation("somerel").MustFilterWithSubjectsSelectors(datastore.SubjectsSelector{
+					OptionalSubjectType:        "subns",
+					OptionalExcludedSubjectIds: []string{"*"},
+					RelationFilter:             datastore.SubjectRelationFilter{}.WithEllipsisRelation(),
+				})
+			},
+			// subject_object_id must still be selected: the exclusion does not make its value known.
+			expectedSQL:            "SELECT object_id, subject_object_id, caveat, caveat_context, expiration FROM relationtuples WHERE ns = ? AND relation = ? AND ((subject_ns = ? AND subject_object_id NOT IN (?) AND subject_relation = ?)) AND (expiration IS NULL OR expiration > NOW())",
+			expectedArgs:           []any{"sometype", "somerel", "subns", "*", "..."},
+			expectedStaticColCount: 4,
 		},
 		{
 			name: "multiple subjects filters with just types",
