@@ -128,7 +128,9 @@ func (rdc *checkAndDispatchRunner) runChecker(ctx context.Context, startingIndex
 		if err != nil {
 			return err
 		}
-		checkHints = append(checkHints, checkHint)
+		if checkHint != nil {
+			checkHints = append(checkHints, checkHint)
+		}
 	}
 
 	// NOTE: we are checking the containing permission here, *not* the target relation, as

@@ -1074,7 +1074,9 @@ func (crr *CursoredLookupResources3) filterSubjectsByCheck(
 		if err != nil {
 			return nil, err
 		}
-		checkHints = append(checkHints, checkHint)
+		if checkHint != nil {
+			checkHints = append(checkHints, checkHint)
+		}
 	}
 
 	// NOTE: we are checking the containing permission here, *not* the target relation, as
