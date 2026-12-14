@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
+
+## [1.58.0] - 2026-12-14
 ### Added
 - Dispatch: programs that embed SpiceDB can add their own secondary dispatch strategies, callable from `--experimental-dispatch-secondary-upstream-exprs` expressions like the built-in `hedged`, `prefer_secondary` and `prefer_primary`. A strategy implements the policy interface of the new public `pkg/dispatch/secondary` package and is registered through `server.Config.DispatchSecondaryStrategies`; it can be limited to some request kinds, and may observe every participant's result. The [secondary dispatch README](https://github.com/authzed/spicedb/blob/main/internal/dispatch/remote/README.md) describes the extension point.
 - Server: `--grpc-max-conn-age-grace`, `--readonly-grpc-max-conn-age-grace` and `--dispatch-cluster-max-conn-age-grace` set how long each listener waits after sending a GOAWAY before it closes the connection. Without a grace limit, a connection with a long-running stream such as Watch stays open indefinitely after its max age, keeping its load on one node behind an L4 load balancer. 0, the default, keeps the current behavior. (https://github.com/authzed/spicedb/pull/3499)
@@ -3786,7 +3788,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Changed
 - First release.
 
-[Unreleased]: https://github.com/authzed/spicedb/compare/v1.57.2...HEAD
+[Unreleased]: https://github.com/authzed/spicedb/compare/v1.58.0...HEAD
+[1.58.0]: https://github.com/authzed/spicedb/compare/v1.57.2...v1.58.0
 [1.57.2]: https://github.com/authzed/spicedb/compare/v1.57.1...v1.57.2
 [1.57.1]: https://github.com/authzed/spicedb/compare/v1.57.0...v1.57.1
 [1.57.0]: https://github.com/authzed/spicedb/compare/v1.56.2...v1.57.0
