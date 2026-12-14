@@ -30,7 +30,8 @@ func watchViaStoredSchema(
 	dsOpts := opts
 	dsOpts.Content = (opts.Content &^ datastore.WatchSchema) | datastore.WatchStoredSchema
 
-	dsUpdates, dsErrs := ds.Watch(ctx, afterRevision, dsOpts)
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	dsUpdates, dsErrs := ds.Watch(watchCtx, afterRevision, dsOpts)
 
 	updates := make(chan datastore.RevisionChanges, cap(dsUpdates))
 	errs := make(chan error, 1)
@@ -38,6 +39,7 @@ func watchViaStoredSchema(
 	go func() {
 		defer close(updates)
 		defer close(errs)
+		defer cancelWatch()
 
 		// Load the schema as of the starting revision now, rather than when the first change
 		// arrives, as the starting revision may have been garbage collected by then.
@@ -52,6 +54,9 @@ func watchViaStoredSchema(
 			select {
 			case update, ok := <-dsUpdates:
 				if !ok {
+					if dsErrs == nil {
+						return
+					}
 					// The datastore reports why the watch ended on its error channel.
 					select {
 					case err, ok := <-dsErrs:
@@ -96,11 +101,25 @@ func watchViaStoredSchema(
 					}
 				}
 
-				select {
-				case updates <- update:
-				case <-ctx.Done():
-					errs <- datastore.NewWatchCanceledErr()
-					return
+			sendUpdate:
+				for {
+					select {
+					case updates <- update:
+						break sendUpdate
+					case err, ok := <-dsErrs:
+						if !ok {
+							// A clean close must not discard the update already read.
+							dsErrs = nil
+							continue
+						}
+						if err != nil {
+							errs <- err
+						}
+						return
+					case <-ctx.Done():
+						errs <- datastore.NewWatchCanceledErr()
+						return
+					}
 				}
 
 			case err, ok := <-dsErrs:
