@@ -71,10 +71,11 @@ func (srqf strictReaderQueryFuncs) QueryRowFunc(ctx context.Context, rowFunc fun
 }
 
 // checkFirstTxID returns the revision's own transaction ID when the read can
-// use checkThenRead. Revisions returned by writes and quantized revisions carry
-// one; head revisions (fully_consistent) do not, and keep the inline guard.
+// use checkThenRead. Only revisions constructed from known transactions can use
+// this shortcut. A decoded revision may be an older merged Watch checkpoint
+// whose transaction ID does not prove that the whole snapshot reached a replica.
 func (srqf strictReaderQueryFuncs) checkFirstTxID() (uint64, bool) {
-	if srqf.batcher == nil {
+	if srqf.batcher == nil || srqf.revision.decodedFromString {
 		return 0, false
 	}
 	txID, ok := srqf.revision.OptionalTransactionID()

@@ -276,6 +276,7 @@ func parseRevisionProto(revisionStr string) (datastore.Revision, error) {
 			xipList: xips,
 		},
 		optionalTxID:                  xid8{Uint64: decoded.OptionalTxid, Valid: decoded.OptionalTxid != 0},
+		decodedFromString:             true,
 		optionalInexactNanosTimestamp: decoded.OptionalTimestamp,
 	}, nil
 }
@@ -366,6 +367,11 @@ func createNewTransaction(ctx context.Context, tx pgx.Tx, metadata map[string]an
 type postgresRevision struct {
 	snapshot     pgSnapshot
 	optionalTxID xid8
+
+	// The encoded transaction ID may come from an older merged Watch checkpoint.
+	// Such an ID does not necessarily prove the whole snapshot is on a replica.
+	decodedFromString bool
+
 	// timestamps cannot be used for ordering transactions in PG, but are useful to get a rough estimate of
 	// when did the transaction happen (e.g. for lag-computation purposes on Watch API consumers).
 	// For ordering purposes, only the snapshot values should be used (and it's still possible for two snapshots to
