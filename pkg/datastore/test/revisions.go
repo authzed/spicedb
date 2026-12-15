@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/authzed/spicedb/internal/datastore/common"
@@ -489,6 +490,47 @@ func QuantizedRevisionStaysReadableTest(t *testing.T, tester DatastoreTester) {
 	revisionErr := datastore.InvalidRevisionError{}
 	require.ErrorAs(ds.CheckRevision(ctx, writtenAt), &revisionErr)
 	require.Equal(datastore.RevisionStale, revisionErr.Reason())
+}
+
+// RevisionQuantizationGridTest checks that OptimizedRevision always returns a boundary of the
+// datastore's grid, and that a written revision falls in the window of the first boundary at or
+// after it.
+func RevisionQuantizationGridTest(t *testing.T, tester DatastoreTester) {
+	const quantization = 100 * time.Millisecond
+
+	ds, err := tester.New(t, DefaultRevisionParameters().WithQuantization(quantization), 1)
+	require.NoError(t, err)
+
+	provider := datastore.UnwrapAs[datastore.RevisionQuantizationGridProvider](ds)
+	if provider == nil {
+		t.Skip("datastore has no revision quantization grid")
+	}
+	grid := provider.RevisionQuantizationGrid()
+	require.NotNil(t, grid)
+
+	unquantized, err := tester.New(t, DefaultRevisionParameters(), 1)
+	require.NoError(t, err)
+	require.Nil(t, datastore.UnwrapAs[datastore.RevisionQuantizationGridProvider](unquantized).RevisionQuantizationGrid())
+
+	written := setupDatastore(t, ds)
+	writtenWindow, ok := grid.Window(written)
+	require.True(t, ok)
+	require.True(t, grid.Boundary(writtenWindow-1).LessThan(written))
+	require.False(t, written.GreaterThan(grid.Boundary(writtenWindow)))
+
+	// memdb returns its head revision until its first write is older than a boundary, so wait for that.
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		optimized, err := ds.OptimizedRevision(t.Context())
+		require.NoError(c, err)
+
+		k, ok := grid.Window(optimized.Revision)
+		require.True(c, ok)
+		require.True(c, grid.Boundary(k).Equal(optimized.Revision), "optimized revision %s is not the grid boundary %s", optimized.Revision, grid.Boundary(k))
+		require.GreaterOrEqual(c, k, writtenWindow)
+	}, 10*time.Second, quantization/4)
+
+	_, ok = grid.Window(datastore.NoRevision)
+	require.False(t, ok)
 }
 
 // nextQuantizationBoundary returns the start of the bucket after the one

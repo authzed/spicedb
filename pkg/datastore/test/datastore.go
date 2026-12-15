@@ -330,6 +330,7 @@ func AllWithExceptions(t *testing.T, tester DatastoreTester, except Categories, 
 	t.Run("TestReverseQueryFilteredCursor", runner(tester, ReverseQueryFilteredOverMultipleValuesCursorTest))
 
 	t.Run("TestRevisionQuantization", runner(tester, RevisionQuantizationTest))
+	t.Run("TestRevisionQuantizationGrid", runner(tester, RevisionQuantizationGridTest))
 	t.Run("TestRevisionSerialization", runner(tester, RevisionSerializationTest))
 	t.Run("TestSequentialRevisions", runner(tester, SequentialRevisionsTest))
 	t.Run("TestConcurrentRevisions", runner(tester, ConcurrentRevisionsTest))

@@ -155,3 +155,11 @@ func (mdb *memdbDatastore) revisionOutsideGCWindow(now revisions.TimestampRevisi
 	oldest := revisions.NewForTimestamp(now.TimestampNanoSec() + mdb.negativeGCWindow)
 	return revisionRaw.LessThan(oldest)
 }
+
+func (mdb *memdbDatastore) RevisionQuantizationGrid() datastore.RevisionQuantizationGrid {
+	// NewMemdbDatastore stores a disabled quantization as 1ns, so 1ns means disabled.
+	if mdb.quantizationPeriod <= 1 {
+		return nil
+	}
+	return revisions.NewQuantizationGrid(revisions.TimestampRevision(0), mdb.quantizationPeriod)
+}

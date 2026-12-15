@@ -16,15 +16,64 @@ import (
 // (Postgres, MySQL) compute validFor in their query and do not use this helper.
 func Quantize(now WithTimestampRevision, followerReadDelay, quantization time.Duration) (WithTimestampRevision, time.Duration) {
 	delayedNow := now.TimestampNanoSec() - followerReadDelay.Nanoseconds()
-	quantized := delayedNow
-	validForNanos := int64(0)
-	if quantization.Nanoseconds() > 0 {
-		afterLastQuantization := delayedNow % quantization.Nanoseconds()
-		quantized -= afterLastQuantization
-		validForNanos = quantization.Nanoseconds() - afterLastQuantization
+	interval := quantization.Nanoseconds()
+	if interval <= 0 {
+		return now.ConstructForTimestamp(delayedNow), 0
 	}
 
-	return now.ConstructForTimestamp(quantized), time.Duration(validForNanos) * time.Nanosecond
+	k := floorDiv(delayedNow, interval)
+	return now.ConstructForTimestamp(k * interval), time.Duration((k+1)*interval - delayedNow)
+}
+
+// NewQuantizationGrid returns the revisions Quantize rounds to, as revisions of type R.
+// It returns nil if quantization is disabled.
+func NewQuantizationGrid[R WithTimestampRevision](zero R, quantization time.Duration) datastore.RevisionQuantizationGrid {
+	if quantization.Nanoseconds() <= 0 {
+		return nil
+	}
+	return quantizationGrid[R]{zero: zero, interval: quantization.Nanoseconds()}
+}
+
+type quantizationGrid[R WithTimestampRevision] struct {
+	zero     R
+	interval int64
+}
+
+// Boundary computes the same revision Quantize returns for window k.
+func (g quantizationGrid[R]) Boundary(k int64) datastore.Revision {
+	return g.zero.ConstructForTimestamp(k * g.interval)
+}
+
+func (g quantizationGrid[R]) Window(rev datastore.Revision) (int64, bool) {
+	r, ok := rev.(R)
+	if !ok {
+		return 0, false
+	}
+
+	ts := r.TimestampNanoSec()
+	k := floorDiv(ts, g.interval)
+	if ts%g.interval != 0 {
+		return k + 1, true
+	}
+
+	// A revision whose timestamp is exactly on a boundary can still sort after it:
+	// an HLC revision with a non-zero logical clock does.
+	if rev.GreaterThan(g.Boundary(k)) {
+		return k + 1, true
+	}
+	return k, true
+}
+
+// floorDiv returns n/d rounded down, for d > 0. Go's / rounds toward zero, which
+// for a negative timestamp would pick the boundary above it instead of below.
+// The standard library has no integer floor division, and math.Floor loses
+// precision on nanosecond timestamps.
+func floorDiv(n, d int64) int64 {
+	q := n / d
+	if n%d < 0 {
+		q--
+	}
+	return q
 }
 
 // CheckGCWindow verifies that the given revision is within the datastore's
