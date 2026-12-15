@@ -1,6 +1,4 @@
 ---
-# NOTE: this test is skipped by the generic consistency suite for the same reason as self.yaml.skip,
-# and is instead run by TestConsistencyWithSelfKeyword.
 schema: >-
   use self
 

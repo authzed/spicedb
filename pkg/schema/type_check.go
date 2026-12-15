@@ -113,6 +113,9 @@ func (ts *TypeSystem) getTypesForRewrite(ctx context.Context, defName string, re
 			continue
 		}
 		for _, child := range op.GetChild() {
+			if _, ok := child.ChildType.(*corev1.SetOperation_Child_XSelf); ok {
+				out.Add(defName)
+			}
 			if computed := child.GetComputedUserset(); computed != nil {
 				set, err := ts.getTypesForRelationInternal(ctx, defName, computed.GetRelation(), seen, nonTerminals)
 				if err != nil {

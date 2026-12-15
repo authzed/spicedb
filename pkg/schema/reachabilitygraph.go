@@ -282,9 +282,10 @@ func (rg *DefinitionReachability) collectEntrypoints(
 	}
 
 	if optionalSubjectType != nil {
-		// Add subject type entrypoints.
+		// Subject type entrypoints represent wildcards, which match concrete
+		// subjects only. Usersets must match a subject relation below.
 		subjectTypeEntrypoints, ok := rrg.EntrypointsBySubjectType[optionalSubjectType.Namespace]
-		if ok {
+		if ok && optionalSubjectType.Relation == tuple.Ellipsis {
 			addEntrypoints(subjectTypeEntrypoints, resourceType, collected, allEncounteredRelations)
 		}
 
@@ -482,7 +483,7 @@ func (re ReachabilityEntrypoint) DebugString() (string, error) {
 		return "computed-userset-entrypoint: " + re.re.TargetRelation.Namespace + "#" + re.re.TargetRelation.Relation, nil
 
 	case core.ReachabilityEntrypoint_SELF_ENTRYPOINT:
-		return fmt.Sprintf("self-entrypoint: %s#...", re.re.TargetRelation.Relation), nil
+		return "self-entrypoint: " + re.re.TargetRelation.Namespace + "#" + re.re.TargetRelation.Relation, nil
 
 	default:
 		return "", fmt.Errorf("unknown entrypoint kind %v", re.EntrypointKind())

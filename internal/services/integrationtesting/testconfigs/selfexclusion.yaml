@@ -1,0 +1,19 @@
+---
+schema: |
+  use self
+
+  definition user {
+    relation reviewer: user
+    permission peer_review = reviewer - self
+  }
+relationships: |
+  user:alice#reviewer@user:alice
+  user:alice#reviewer@user:bob
+  user:bob#reviewer@user:alice
+assertions:
+  assertTrue:
+    - "user:alice#peer_review@user:bob"
+    - "user:bob#peer_review@user:alice"
+  assertFalse:
+    - "user:alice#peer_review@user:alice"
+    - "user:bob#peer_review@user:bob"
