@@ -461,8 +461,8 @@ func RevisionQuantizationGridTest(t *testing.T, tester DatastoreTester) {
 	require.NotNil(t, grid)
 
 	written := setupDatastore(t, ds)
-	writtenWindow, err := grid.Window(written)
-	require.NoError(t, err)
+	writtenWindow, ok := grid.Window(written)
+	require.True(t, ok)
 	require.True(t, grid.Boundary(writtenWindow-1).LessThan(written))
 	require.False(t, written.GreaterThan(grid.Boundary(writtenWindow)))
 
@@ -471,14 +471,14 @@ func RevisionQuantizationGridTest(t *testing.T, tester DatastoreTester) {
 		optimized, err := ds.OptimizedRevision(t.Context())
 		require.NoError(c, err)
 
-		k, err := grid.Window(optimized.Revision)
-		require.NoError(c, err)
+		k, ok := grid.Window(optimized.Revision)
+		require.True(c, ok)
 		require.True(c, grid.Boundary(k).Equal(optimized.Revision), "optimized revision %s is not the grid boundary %s", optimized.Revision, grid.Boundary(k))
 		require.GreaterOrEqual(c, k, writtenWindow)
 	}, 10*time.Second, quantization/4)
 
-	_, err = grid.Window(datastore.NoRevision)
-	require.Error(t, err)
+	_, ok = grid.Window(datastore.NoRevision)
+	require.False(t, ok)
 }
 
 func nextQuantizationBoundary(now time.Time, quantization time.Duration) time.Time {

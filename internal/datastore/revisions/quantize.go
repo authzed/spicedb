@@ -1,7 +1,6 @@
 package revisions
 
 import (
-	"fmt"
 	"reflect"
 	"time"
 
@@ -50,24 +49,24 @@ func (g quantizationGrid) boundary(k int64) WithTimestampRevision {
 	return g.zero.ConstructForTimestamp(k * g.interval)
 }
 
-func (g quantizationGrid) Window(rev datastore.Revision) (int64, error) {
+func (g quantizationGrid) Window(rev datastore.Revision) (int64, bool) {
 	timestamped, ok := rev.(WithTimestampRevision)
 	if !ok || reflect.TypeOf(rev) != reflect.TypeOf(g.zero) {
-		return 0, fmt.Errorf("expected a revision of type %T, got %T", g.zero, rev)
+		return 0, false
 	}
 
 	ts := timestamped.TimestampNanoSec()
 	k := floorDiv(ts, g.interval)
 	if ts%g.interval != 0 {
-		return k + 1, nil
+		return k + 1, true
 	}
 
 	// Only a revision on a grid point can fall after its boundary, e.g. an HLC
 	// revision with a non-zero logical clock.
 	if rev.GreaterThan(g.boundary(k)) {
-		return k + 1, nil
+		return k + 1, true
 	}
-	return k, nil
+	return k, true
 }
 
 func floorDiv(n, d int64) int64 {

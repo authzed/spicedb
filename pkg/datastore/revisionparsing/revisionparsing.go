@@ -1,6 +1,8 @@
 package revisionparsing
 
 import (
+	"time"
+
 	"github.com/authzed/spicedb/internal/datastore/crdb"
 	"github.com/authzed/spicedb/internal/datastore/memdb"
 	"github.com/authzed/spicedb/internal/datastore/mysql"
@@ -34,3 +36,9 @@ func MustParseRevisionForTest(revisionStr string) (rev datastore.Revision) {
 }
 
 var testParser = revisions.RevisionParser(revisions.HybridLogicalClock)
+
+// QuantizationGridForTest returns the quantization grid, with the given
+// quantization, of the revisions MustParseRevisionForTest parses.
+func QuantizationGridForTest(quantization time.Duration) datastore.RevisionQuantizationGrid {
+	return revisions.NewQuantizationGrid(revisions.HLCRevision{}, quantization)
+}

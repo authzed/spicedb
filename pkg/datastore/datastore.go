@@ -1027,9 +1027,9 @@ type RevisionQuantizationGrid interface {
 	// Boundary returns Q_k.
 	Boundary(k int64) Revision
 
-	// Window returns the k such that Q_{k-1} < rev <= Q_k. rev must be a revision of
-	// the datastore that returned the grid.
-	Window(rev Revision) (int64, error)
+	// Window returns the k such that Q_{k-1} < rev <= Q_k. ok is false if rev is not a
+	// revision of the datastore that returned the grid, such as NoRevision.
+	Window(rev Revision) (k int64, ok bool)
 }
 
 // UnwrapAs recursively attempts to unwrap the datastore into the specified type

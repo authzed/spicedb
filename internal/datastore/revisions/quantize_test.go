@@ -25,8 +25,8 @@ func TestQuantizeRoundsOntoGrid(t *testing.T) {
 			delay := time.Duration(rng.Int64N(int64(time.Minute)))
 
 			quantized, validFor := Quantize(now, delay, quantization)
-			k, err := grid.Window(quantized)
-			require.NoError(t, err)
+			k, ok := grid.Window(quantized)
+			require.True(t, ok)
 			require.True(t, grid.Boundary(k).Equal(quantized))
 			require.Equal(t, now.TimestampNanoSec()-delay.Nanoseconds()+validFor.Nanoseconds(), grid.Boundary(k+1).(WithTimestampRevision).TimestampNanoSec())
 		}
@@ -60,8 +60,8 @@ func TestQuantizationGridWindow(t *testing.T) {
 	for _, tc := range tcs {
 		t.Run(tc.name, func(t *testing.T) {
 			grid := NewQuantizationGrid(tc.zero, quantization)
-			k, err := grid.Window(tc.rev)
-			require.NoError(t, err)
+			k, ok := grid.Window(tc.rev)
+			require.True(t, ok)
 			require.Equal(t, tc.want, k)
 			require.True(t, grid.Boundary(k-1).LessThan(tc.rev))
 			require.False(t, tc.rev.GreaterThan(grid.Boundary(k)))
@@ -71,8 +71,8 @@ func TestQuantizationGridWindow(t *testing.T) {
 
 func TestQuantizationGridWindowRejectsForeignRevisions(t *testing.T) {
 	grid := NewQuantizationGrid(HLCRevision{}, time.Second)
-	_, err := grid.Window(TimestampRevision(1))
-	require.Error(t, err)
-	_, err = grid.Window(datastore.NoRevision)
-	require.Error(t, err)
+	_, ok := grid.Window(TimestampRevision(1))
+	require.False(t, ok)
+	_, ok = grid.Window(datastore.NoRevision)
+	require.False(t, ok)
 }
