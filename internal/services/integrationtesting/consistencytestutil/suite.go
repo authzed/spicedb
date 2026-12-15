@@ -399,7 +399,9 @@ func ValidateLookupSubjects(t *testing.T, vctx ValidationContext) {
 									// For subjects found solely via wildcard, check that a wildcard instead exists in
 									// the result and that the subject is not excluded.
 									accessibility, _, ok := vctx.AccessibilitySet.AccessibilityAndPermissionshipFor(resource, assertionRel.Subject)
-									if !ok || accessibility == AccessibleViaWildcardOnly {
+									// Expansion can omit a computed userset even when LookupSubjects
+									// returns it directly. Only terminal subjects can match a wildcard.
+									if subjectType.Relation == tuple.Ellipsis && (!ok || accessibility == AccessibleViaWildcardOnly) {
 										resolvedSubjectsToCheck := resolvedSubjects
 
 										// If the assertion has caveat context, rerun LookupSubjects with the context to ensure the returned subject

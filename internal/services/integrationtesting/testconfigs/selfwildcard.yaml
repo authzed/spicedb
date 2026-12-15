@@ -1,0 +1,18 @@
+---
+schema: |
+  use self
+
+  definition user {
+    relation public: user:*
+    permission other_users = public - self
+  }
+relationships: |
+  user:alice#public@user:*
+  user:bob#public@user:*
+assertions:
+  assertTrue:
+    - "user:alice#other_users@user:bob"
+    - "user:bob#other_users@user:alice"
+  assertFalse:
+    - "user:alice#other_users@user:alice"
+    - "user:bob#other_users@user:bob"

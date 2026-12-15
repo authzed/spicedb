@@ -1,0 +1,21 @@
+---
+schema: |
+  use self
+
+  definition folder {
+    relation parent: folder
+    permission ancestors = self + parent->ancestors
+  }
+relationships: |
+  folder:child#parent@folder:root
+  folder:leaf#parent@folder:child
+  folder:sibling#parent@folder:root
+assertions:
+  assertTrue:
+    - "folder:root#ancestors@folder:root"
+    - "folder:leaf#ancestors@folder:leaf"
+    - "folder:leaf#ancestors@folder:child"
+    - "folder:leaf#ancestors@folder:root"
+  assertFalse:
+    - "folder:root#ancestors@folder:child"
+    - "folder:leaf#ancestors@folder:sibling"

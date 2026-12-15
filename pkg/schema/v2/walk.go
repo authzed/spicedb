@@ -191,6 +191,11 @@ type RelationReferenceVisitor[T any] interface {
 	VisitRelationReference(rr *RelationReference, value T) (T, error)
 }
 
+// SelfReferenceVisitor is called when visiting a self expression.
+type SelfReferenceVisitor[T any] interface {
+	VisitSelfReference(ref *SelfReference, value T) (T, error)
+}
+
 // NilReferenceVisitor is called when visiting a NilReference.
 // Returns the value to pass to subsequent visits, and error to halt immediately.
 type NilReferenceVisitor[T any] interface {
@@ -614,6 +619,15 @@ func walkOperationPostOrder[T any](op Operation, v Visitor[T], value T, options 
 			currentValue = newValue
 		}
 
+	case *SelfReference:
+		if visitor, ok := v.(SelfReferenceVisitor[T]); ok {
+			newValue, err := visitor.VisitSelfReference(o, currentValue)
+			if err != nil {
+				return currentValue, err
+			}
+			currentValue = newValue
+		}
+
 	case *NilReference:
 		// Terminal node - visit immediately
 		if nrv, ok := v.(NilReferenceVisitor[T]); ok {
@@ -927,6 +941,15 @@ func walkOperationPreOrder[T any](op Operation, v Visitor[T], value T, options W
 	case *RelationReference:
 		if rrv, ok := v.(RelationReferenceVisitor[T]); ok {
 			newValue, err := rrv.VisitRelationReference(o, currentValue)
+			if err != nil {
+				return currentValue, err
+			}
+			currentValue = newValue
+		}
+
+	case *SelfReference:
+		if visitor, ok := v.(SelfReferenceVisitor[T]); ok {
+			newValue, err := visitor.VisitSelfReference(o, currentValue)
 			if err != nil {
 				return currentValue, err
 			}

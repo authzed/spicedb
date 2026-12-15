@@ -549,6 +549,8 @@ func TestCanonicalization(t *testing.T) {
 }
 
 const comparisonSchemaTemplate = `
+use self
+
 definition document {
 	relation viewer: document
 	relation editor: document
@@ -566,6 +568,18 @@ func TestCanonicalizationComparison(t *testing.T) {
 		second       string
 		expectedSame bool
 	}{
+		{
+			"self and nil are distinct",
+			"viewer + self",
+			"viewer + nil",
+			false,
+		},
+		{
+			"self union order",
+			"viewer + self",
+			"self + viewer",
+			true,
+		},
 		{
 			"same relation",
 			"viewer",

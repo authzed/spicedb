@@ -4,6 +4,7 @@ package integrationtesting_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/authzed/spicedb/internal/datastore/dsfortesting"
 	"github.com/authzed/spicedb/internal/datastore/memdb"
@@ -11,6 +12,8 @@ import (
 	"github.com/authzed/spicedb/pkg/datastore"
 	dstest "github.com/authzed/spicedb/pkg/datastore/test"
 )
+
+const testTimedelta = time.Second
 
 // TestConsistencyMemDB runs the consistency suite against memdb.
 // It needs no Docker, so it runs in the normal integration test job.

@@ -80,6 +80,35 @@ func TestSelfIterator(t *testing.T) {
 	})
 }
 
+func TestSelfIteratorRequiresConcreteObjectOfDeclaredType(t *testing.T) {
+	ctx := NewTestContext(t)
+	it := NewSelfIterator("view", "user")
+	user := NewObject("user", "alice")
+	team := NewObject("team", "alice")
+
+	for _, subject := range []ObjectAndRelation{user.WithRelation("member"), team.WithEllipses()} {
+		path, err := ctx.Check(it, user, subject)
+		require.NoError(t, err)
+		require.Nil(t, path)
+
+		seq, err := ctx.IterResources(it, subject, NoObjectFilter())
+		require.NoError(t, err)
+		paths, err := CollectAll(seq)
+		require.NoError(t, err)
+		require.Empty(t, paths, "unexpected resources for %v", subject)
+	}
+
+	path, err := ctx.Check(it, team, team.WithEllipses())
+	require.NoError(t, err)
+	require.Nil(t, path)
+
+	seq, err := ctx.IterSubjects(it, team, NoObjectFilter())
+	require.NoError(t, err)
+	paths, err := CollectAll(seq)
+	require.NoError(t, err)
+	require.Empty(t, paths)
+}
+
 func TestSelfIteratorClone(t *testing.T) {
 	require := require.New(t)
 
