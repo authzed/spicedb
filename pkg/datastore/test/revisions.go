@@ -442,8 +442,6 @@ func QuantizedRevisionStaysReadableTest(t *testing.T, tester DatastoreTester) {
 	require.Equal(datastore.RevisionStale, revisionErr.Reason())
 }
 
-// nextQuantizationBoundary returns the start of the bucket after the one
-// containing now.
 // RevisionQuantizationGridTest checks that a datastore advertising a revision quantization
 // grid rounds OptimizedRevision onto that grid, and that the grid places written revisions in
 // the window an OptimizedRevision at or after them closes.
@@ -459,6 +457,10 @@ func RevisionQuantizationGridTest(t *testing.T, tester DatastoreTester) {
 	}
 	grid := provider.RevisionQuantizationGrid()
 	require.NotNil(t, grid)
+
+	unquantized, err := tester.New(t, DefaultRevisionParameters(), 1)
+	require.NoError(t, err)
+	require.Nil(t, datastore.UnwrapAs[datastore.RevisionQuantizationGridProvider](unquantized).RevisionQuantizationGrid())
 
 	written := setupDatastore(t, ds)
 	writtenWindow, ok := grid.Window(written)
@@ -481,6 +483,8 @@ func RevisionQuantizationGridTest(t *testing.T, tester DatastoreTester) {
 	require.False(t, ok)
 }
 
+// nextQuantizationBoundary returns the start of the bucket after the one
+// containing now.
 func nextQuantizationBoundary(now time.Time, quantization time.Duration) time.Time {
 	return now.Truncate(quantization).Add(quantization)
 }

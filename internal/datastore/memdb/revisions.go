@@ -157,5 +157,9 @@ func (mdb *memdbDatastore) revisionOutsideGCWindow(now revisions.TimestampRevisi
 }
 
 func (mdb *memdbDatastore) RevisionQuantizationGrid() datastore.RevisionQuantizationGrid {
+	// NewMemdbDatastore raises a disabled quantization to 1ns.
+	if mdb.quantizationPeriod <= 1 {
+		return nil
+	}
 	return revisions.NewQuantizationGrid(revisions.TimestampRevision(0), mdb.quantizationPeriod)
 }
