@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 ### Fixed
 - LookupResources no longer fails with `cannot call HintForEntrypoint for kind SELF_ENTRYPOINT` when `self` appears under an intersection or exclusion, for example `self & settings->can` reached through an arrow, or `self - blocked`. CheckPermission was not affected. (https://github.com/authzed/spicedb/issues/3581)
+- API: a ZedToken from another datastore instance whose revision uses a different format, for example a CockroachDB token sent to a SpiceDB on Postgres, now follows `--mismatch-zed-token-behavior` instead of always failing with `InvalidArgument`. The token's datastore ID is now checked before its revision is parsed. Tokens from this datastore with a revision it cannot parse still fail, and Watch and `at_exact_snapshot` still reject tokens from another datastore.
 
 ## [1.58.0] - 2026-12-14
 ### Added
