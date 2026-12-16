@@ -99,6 +99,12 @@ func TestQuantizationGridWindowRejectsOverflowingBoundaries(t *testing.T) {
 	require.True(t, ok)
 	_, ok = hlcs.Window(hlc(fmt.Sprintf("%d.0000000001", lastBoundary)))
 	require.False(t, ok)
+
+	// With a 1ns interval every timestamp is a boundary, so k itself sits at the int64 limits.
+	_, ok = NewQuantizationGrid(TimestampRevision(0), time.Nanosecond).Window(TimestampRevision(math.MinInt64))
+	require.False(t, ok)
+	_, ok = NewQuantizationGrid(HLCRevision{}, time.Nanosecond).Window(hlc(fmt.Sprintf("%d.0000000001", int64(math.MaxInt64))))
+	require.False(t, ok)
 }
 
 func TestQuantizationGridWindowRejectsForeignRevisions(t *testing.T) {

@@ -59,8 +59,9 @@ func (g quantizationGrid[R]) Window(rev datastore.Revision) (int64, bool) {
 		k++
 	}
 
-	// Boundary(k-1) and Boundary(k) must not overflow.
-	if k > math.MaxInt64/g.interval || k-1 < math.MinInt64/g.interval {
+	// Boundary(k-1) and Boundary(k) must not overflow. The second check also
+	// catches k++ wrapping to MinInt64.
+	if k > math.MaxInt64/g.interval || k <= math.MinInt64/g.interval {
 		return 0, false
 	}
 	return k, true
