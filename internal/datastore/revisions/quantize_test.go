@@ -1,6 +1,8 @@
 package revisions
 
 import (
+	"fmt"
+	"math"
 	"math/rand/v2"
 	"testing"
 	"time"
@@ -68,6 +70,35 @@ func TestQuantizationGridWindow(t *testing.T) {
 			require.False(t, tc.rev.GreaterThan(grid.Boundary(k)))
 		})
 	}
+}
+
+func TestQuantizationGridWindowRejectsOverflowingBoundaries(t *testing.T) {
+	const quantization = 10 * time.Nanosecond
+	lastBoundary := int64(math.MaxInt64 / quantization * quantization)
+
+	hlc := func(s string) datastore.Revision {
+		rev, err := HLCRevisionFromString(s)
+		require.NoError(t, err)
+		return rev
+	}
+
+	timestamps := NewQuantizationGrid(TimestampRevision(0), quantization)
+	k, ok := timestamps.Window(TimestampRevision(lastBoundary))
+	require.True(t, ok)
+	require.True(t, timestamps.Boundary(k).Equal(TimestampRevision(lastBoundary)))
+
+	_, ok = timestamps.Window(TimestampRevision(lastBoundary + 1))
+	require.False(t, ok)
+	_, ok = timestamps.Window(TimestampRevision(math.MaxInt64))
+	require.False(t, ok)
+	_, ok = timestamps.Window(TimestampRevision(math.MinInt64))
+	require.False(t, ok)
+
+	hlcs := NewQuantizationGrid(HLCRevision{}, quantization)
+	_, ok = hlcs.Window(hlc(fmt.Sprintf("%d", lastBoundary)))
+	require.True(t, ok)
+	_, ok = hlcs.Window(hlc(fmt.Sprintf("%d.0000000001", lastBoundary)))
+	require.False(t, ok)
 }
 
 func TestQuantizationGridWindowRejectsForeignRevisions(t *testing.T) {

@@ -1022,13 +1022,17 @@ type RevisionQuantizationGridProvider interface {
 
 // RevisionQuantizationGrid numbers the revisions OptimizedRevision can return.
 // The follower-read delay changes which one is current, never where they are.
+// The exception is a result with ValidFor 0, which can fall between boundaries:
+// memdb, for example, returns its head revision until its first write is older
+// than a boundary. Treat such a revision like any other.
 type RevisionQuantizationGrid interface {
 	// Boundary returns the k-th revision OptimizedRevision can return.
 	Boundary(k int64) Revision
 
 	// Window returns the k of the first boundary at or after rev:
 	// Boundary(k-1) < rev <= Boundary(k). ok is false if rev is not a
-	// revision of this datastore, such as NoRevision.
+	// revision of this datastore, such as NoRevision, or if either boundary
+	// is beyond the range of timestamps a revision can hold.
 	Window(rev Revision) (k int64, ok bool)
 }
 

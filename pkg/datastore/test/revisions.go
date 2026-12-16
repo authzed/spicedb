@@ -492,7 +492,7 @@ func QuantizedRevisionStaysReadableTest(t *testing.T, tester DatastoreTester) {
 	require.Equal(datastore.RevisionStale, revisionErr.Reason())
 }
 
-// RevisionQuantizationGridTest checks that OptimizedRevision always returns a boundary of the
+// RevisionQuantizationGridTest checks that OptimizedRevision returns a boundary of the
 // datastore's grid, and that a written revision falls in the window of the first boundary at or
 // after it.
 func RevisionQuantizationGridTest(t *testing.T, tester DatastoreTester) {

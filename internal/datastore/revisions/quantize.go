@@ -1,6 +1,7 @@
 package revisions
 
 import (
+	"math"
 	"time"
 
 	"github.com/authzed/spicedb/pkg/datastore"
@@ -52,14 +53,15 @@ func (g quantizationGrid[R]) Window(rev datastore.Revision) (int64, bool) {
 
 	ts := r.TimestampNanoSec()
 	k := floorDiv(ts, g.interval)
-	if ts%g.interval != 0 {
-		return k + 1, true
-	}
-
 	// A revision whose timestamp is exactly on a boundary can still sort after it:
 	// an HLC revision with a non-zero logical clock does.
-	if rev.GreaterThan(g.Boundary(k)) {
-		return k + 1, true
+	if ts%g.interval != 0 || rev.GreaterThan(g.Boundary(k)) {
+		k++
+	}
+
+	// Boundary(k-1) and Boundary(k) must not overflow.
+	if k > math.MaxInt64/g.interval || k-1 < math.MinInt64/g.interval {
+		return 0, false
 	}
 	return k, true
 }
