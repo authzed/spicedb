@@ -90,6 +90,29 @@ func TestHintForEntrypoint(t *testing.T) {
 	}
 }
 
+func TestHintForSelfEntrypoint(t *testing.T) {
+	rg := buildReachabilityGraph(t, `use self
+
+	definition resource {
+		permission view = self
+	}`)
+
+	entrypoints, err := rg.FirstEntrypointsForSubjectToResource(t.Context(), &core.RelationReference{
+		Namespace: "resource",
+		Relation:  "...",
+	}, &core.RelationReference{
+		Namespace: "resource",
+		Relation:  "view",
+	})
+	require.NoError(t, err)
+	require.Len(t, entrypoints, 1)
+	require.Equal(t, core.ReachabilityEntrypoint_SELF_ENTRYPOINT, entrypoints[0].EntrypointKind())
+
+	hint, err := HintForEntrypoint(entrypoints[0], "someid", tuple.MustParseSubjectONR("resource:someid"), &v1.ResourceCheckResult{})
+	require.NoError(t, err)
+	require.Nil(t, hint)
+}
+
 func buildReachabilityGraph(t *testing.T, schemaStr string) *schema.DefinitionReachability {
 	require := require.New(t)
 
