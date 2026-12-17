@@ -874,8 +874,8 @@ func (itctx *importResolutionContext) translateImports(root *dslNode, locallyVis
 				return err
 			}
 
-			filePath := path.Join(itctx.sourcePrefix, importPath)
-			if err := validateFilepath(importPath, filePath, topLevelNode, itctx.mapper); err != nil {
+			filePath, err := resolveAndValidateImportPath(itctx.sourcePrefix, importPath, topLevelNode, itctx.mapper)
+			if err != nil {
 				return err
 			}
 			if itctx.sourceFS == nil {
