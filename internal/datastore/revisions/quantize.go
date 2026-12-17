@@ -26,42 +26,42 @@ func Quantize(now WithTimestampRevision, followerReadDelay, quantization time.Du
 	return now.ConstructForTimestamp(k * interval), time.Duration((k+1)*interval - delayedNow)
 }
 
-// NewQuantizationGrid returns the revisions Quantize rounds to, as revisions of type R.
+// NewQuantization returns the revisions Quantize rounds to, as revisions of type R.
 // It returns nil if quantization is disabled.
-func NewQuantizationGrid[R WithTimestampRevision](zero R, quantization time.Duration) datastore.RevisionQuantizationGrid {
+func NewQuantization[R WithTimestampRevision](zero R, quantization time.Duration) datastore.RevisionQuantization {
 	if quantization.Nanoseconds() <= 0 {
 		return nil
 	}
-	return quantizationGrid[R]{zero: zero, interval: quantization.Nanoseconds()}
+	return timestampQuantization[R]{zero: zero, interval: quantization.Nanoseconds()}
 }
 
-type quantizationGrid[R WithTimestampRevision] struct {
+type timestampQuantization[R WithTimestampRevision] struct {
 	zero     R
 	interval int64
 }
 
 // Boundary computes the same revision Quantize returns for window k.
-func (g quantizationGrid[R]) Boundary(k int64) datastore.Revision {
-	return g.zero.ConstructForTimestamp(k * g.interval)
+func (q timestampQuantization[R]) Boundary(k int64) datastore.Revision {
+	return q.zero.ConstructForTimestamp(k * q.interval)
 }
 
-func (g quantizationGrid[R]) Window(rev datastore.Revision) (int64, bool) {
+func (q timestampQuantization[R]) Window(rev datastore.Revision) (int64, bool) {
 	r, ok := rev.(R)
 	if !ok {
 		return 0, false
 	}
 
 	ts := r.TimestampNanoSec()
-	k := floorDiv(ts, g.interval)
+	k := floorDiv(ts, q.interval)
 	// A revision whose timestamp is exactly on a boundary can still sort after it:
 	// an HLC revision with a non-zero logical clock does.
-	if ts%g.interval != 0 || rev.GreaterThan(g.Boundary(k)) {
+	if ts%q.interval != 0 || rev.GreaterThan(q.Boundary(k)) {
 		k++
 	}
 
 	// Boundary(k-1) and Boundary(k) must not overflow. The second check also
 	// catches k++ wrapping to MinInt64.
-	if k > math.MaxInt64/g.interval || k <= math.MinInt64/g.interval {
+	if k > math.MaxInt64/q.interval || k <= math.MinInt64/q.interval {
 		return 0, false
 	}
 	return k, true

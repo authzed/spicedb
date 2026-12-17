@@ -1010,22 +1010,22 @@ type CreatedRelationshipsReader interface {
 	RelationshipsCreatedAfter(revision Revision) (RelationshipQuerier, error)
 }
 
-// RevisionQuantizationGridProvider is implemented by datastores whose OptimizedRevision
+// RevisionQuantizationProvider is implemented by datastores whose OptimizedRevision
 // rounds the current time down to a multiple of the quantization interval. The revisions
 // it can return are then known in advance, so callers can tell which one covers a given
 // revision without asking the datastore. Datastores that pick an existing transaction
 // instead (Postgres, MySQL) don't implement it. Use UnwrapAs to find it beneath proxies.
-type RevisionQuantizationGridProvider interface {
-	// RevisionQuantizationGrid returns nil if quantization is disabled.
-	RevisionQuantizationGrid() RevisionQuantizationGrid
+type RevisionQuantizationProvider interface {
+	// RevisionQuantization returns nil if quantization is disabled.
+	RevisionQuantization() RevisionQuantization
 }
 
-// RevisionQuantizationGrid numbers the revisions OptimizedRevision can return.
+// RevisionQuantization numbers the revisions OptimizedRevision can return.
 // The follower-read delay changes which one is current, never where they are.
 // The exception is a result with ValidFor 0, which can fall between boundaries:
 // memdb, for example, returns its head revision until its first write is older
 // than a boundary. Treat such a revision like any other.
-type RevisionQuantizationGrid interface {
+type RevisionQuantization interface {
 	// Boundary returns the k-th revision OptimizedRevision can return.
 	Boundary(k int64) Revision
 

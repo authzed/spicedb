@@ -37,8 +37,8 @@ func MustParseRevisionForTest(revisionStr string) (rev datastore.Revision) {
 
 var testParser = revisions.RevisionParser(revisions.HybridLogicalClock)
 
-// QuantizationGridForTest returns the quantization grid, with the given
-// quantization, of the revisions MustParseRevisionForTest parses.
-func QuantizationGridForTest(quantization time.Duration) datastore.RevisionQuantizationGrid {
-	return revisions.NewQuantizationGrid(revisions.HLCRevision{}, quantization)
+// QuantizationForTest returns the quantization, with the given
+// interval, of the revisions MustParseRevisionForTest parses.
+func QuantizationForTest(quantization time.Duration) datastore.RevisionQuantization {
+	return revisions.NewQuantization(revisions.HLCRevision{}, quantization)
 }

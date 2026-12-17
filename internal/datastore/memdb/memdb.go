@@ -475,6 +475,6 @@ func (mdb *memdbDatastore) checkNotClosed() error {
 }
 
 var (
-	_ datastore.Datastore                        = &memdbDatastore{}
-	_ datastore.RevisionQuantizationGridProvider = &memdbDatastore{}
+	_ datastore.Datastore                    = &memdbDatastore{}
+	_ datastore.RevisionQuantizationProvider = &memdbDatastore{}
 )

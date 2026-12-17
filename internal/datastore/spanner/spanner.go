@@ -538,8 +538,8 @@ func convertToWriteConstraintError(err error) error {
 	return nil
 }
 
-var _ datastore.RevisionQuantizationGridProvider = (*spannerDatastore)(nil)
+var _ datastore.RevisionQuantizationProvider = (*spannerDatastore)(nil)
 
-func (sd *spannerDatastore) RevisionQuantizationGrid() datastore.RevisionQuantizationGrid {
-	return revisions.NewQuantizationGrid(revisions.TimestampRevision(0), sd.revisionQuantization)
+func (sd *spannerDatastore) RevisionQuantization() datastore.RevisionQuantization {
+	return revisions.NewQuantization(revisions.TimestampRevision(0), sd.revisionQuantization)
 }

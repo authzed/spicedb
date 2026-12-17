@@ -12,30 +12,30 @@ import (
 	"github.com/authzed/spicedb/pkg/datastore"
 )
 
-func TestQuantizationGridDisabled(t *testing.T) {
-	require.Nil(t, NewQuantizationGrid(TimestampRevision(0), 0))
+func TestQuantizationDisabled(t *testing.T) {
+	require.Nil(t, NewQuantization(TimestampRevision(0), 0))
 }
 
-func TestQuantizeRoundsOntoGrid(t *testing.T) {
+func TestQuantizeRoundsOntoBoundary(t *testing.T) {
 	const quantization = 5 * time.Second
 	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // deterministic test input
 
 	for _, zero := range []WithTimestampRevision{TimestampRevision(0), HLCRevision{}} {
-		grid := NewQuantizationGrid(zero, quantization)
+		q := NewQuantization(zero, quantization)
 		for range 1000 {
 			now := zero.ConstructForTimestamp(rng.Int64N(1 << 62))
 			delay := time.Duration(rng.Int64N(int64(time.Minute)))
 
 			quantized, validFor := Quantize(now, delay, quantization)
-			k, ok := grid.Window(quantized)
+			k, ok := q.Window(quantized)
 			require.True(t, ok)
-			require.True(t, grid.Boundary(k).Equal(quantized))
-			require.Equal(t, now.TimestampNanoSec()-delay.Nanoseconds()+validFor.Nanoseconds(), grid.Boundary(k+1).(WithTimestampRevision).TimestampNanoSec())
+			require.True(t, q.Boundary(k).Equal(quantized))
+			require.Equal(t, now.TimestampNanoSec()-delay.Nanoseconds()+validFor.Nanoseconds(), q.Boundary(k+1).(WithTimestampRevision).TimestampNanoSec())
 		}
 	}
 }
 
-func TestQuantizationGridWindow(t *testing.T) {
+func TestQuantizationWindow(t *testing.T) {
 	const quantization = 10 * time.Nanosecond
 
 	hlc := func(s string) datastore.Revision {
@@ -62,17 +62,17 @@ func TestQuantizationGridWindow(t *testing.T) {
 	}
 	for _, tc := range tcs {
 		t.Run(tc.name, func(t *testing.T) {
-			grid := NewQuantizationGrid(tc.zero, quantization)
-			k, ok := grid.Window(tc.rev)
+			q := NewQuantization(tc.zero, quantization)
+			k, ok := q.Window(tc.rev)
 			require.True(t, ok)
 			require.Equal(t, tc.want, k)
-			require.True(t, grid.Boundary(k-1).LessThan(tc.rev))
-			require.False(t, tc.rev.GreaterThan(grid.Boundary(k)))
+			require.True(t, q.Boundary(k-1).LessThan(tc.rev))
+			require.False(t, tc.rev.GreaterThan(q.Boundary(k)))
 		})
 	}
 }
 
-func TestQuantizationGridWindowRejectsOverflowingBoundaries(t *testing.T) {
+func TestQuantizationWindowRejectsOverflowingBoundaries(t *testing.T) {
 	const quantization = 10 * time.Nanosecond
 	lastBoundary := int64(math.MaxInt64 / quantization * quantization)
 
@@ -82,7 +82,7 @@ func TestQuantizationGridWindowRejectsOverflowingBoundaries(t *testing.T) {
 		return rev
 	}
 
-	timestamps := NewQuantizationGrid(TimestampRevision(0), quantization)
+	timestamps := NewQuantization(TimestampRevision(0), quantization)
 	k, ok := timestamps.Window(TimestampRevision(lastBoundary))
 	require.True(t, ok)
 	require.True(t, timestamps.Boundary(k).Equal(TimestampRevision(lastBoundary)))
@@ -94,23 +94,23 @@ func TestQuantizationGridWindowRejectsOverflowingBoundaries(t *testing.T) {
 	_, ok = timestamps.Window(TimestampRevision(math.MinInt64))
 	require.False(t, ok)
 
-	hlcs := NewQuantizationGrid(HLCRevision{}, quantization)
+	hlcs := NewQuantization(HLCRevision{}, quantization)
 	_, ok = hlcs.Window(hlc(fmt.Sprintf("%d", lastBoundary)))
 	require.True(t, ok)
 	_, ok = hlcs.Window(hlc(fmt.Sprintf("%d.0000000001", lastBoundary)))
 	require.False(t, ok)
 
 	// With a 1ns interval every timestamp is a boundary, so k itself sits at the int64 limits.
-	_, ok = NewQuantizationGrid(TimestampRevision(0), time.Nanosecond).Window(TimestampRevision(math.MinInt64))
+	_, ok = NewQuantization(TimestampRevision(0), time.Nanosecond).Window(TimestampRevision(math.MinInt64))
 	require.False(t, ok)
-	_, ok = NewQuantizationGrid(HLCRevision{}, time.Nanosecond).Window(hlc(fmt.Sprintf("%d.0000000001", int64(math.MaxInt64))))
+	_, ok = NewQuantization(HLCRevision{}, time.Nanosecond).Window(hlc(fmt.Sprintf("%d.0000000001", int64(math.MaxInt64))))
 	require.False(t, ok)
 }
 
-func TestQuantizationGridWindowRejectsForeignRevisions(t *testing.T) {
-	grid := NewQuantizationGrid(HLCRevision{}, time.Second)
-	_, ok := grid.Window(TimestampRevision(1))
+func TestQuantizationWindowRejectsForeignRevisions(t *testing.T) {
+	q := NewQuantization(HLCRevision{}, time.Second)
+	_, ok := q.Window(TimestampRevision(1))
 	require.False(t, ok)
-	_, ok = grid.Window(datastore.NoRevision)
+	_, ok = q.Window(datastore.NoRevision)
 	require.False(t, ok)
 }

@@ -2714,70 +2714,70 @@ func (mr *MockCreatedRelationshipsReaderMockRecorder) RelationshipsCreatedAfter(
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RelationshipsCreatedAfter", reflect.TypeOf((*MockCreatedRelationshipsReader)(nil).RelationshipsCreatedAfter), revision)
 }
 
-// MockRevisionQuantizationGridProvider is a mock of RevisionQuantizationGridProvider interface.
-type MockRevisionQuantizationGridProvider struct {
+// MockRevisionQuantizationProvider is a mock of RevisionQuantizationProvider interface.
+type MockRevisionQuantizationProvider struct {
 	ctrl     *gomock.Controller
-	recorder *MockRevisionQuantizationGridProviderMockRecorder
+	recorder *MockRevisionQuantizationProviderMockRecorder
 	isgomock struct{}
 }
 
-// MockRevisionQuantizationGridProviderMockRecorder is the mock recorder for MockRevisionQuantizationGridProvider.
-type MockRevisionQuantizationGridProviderMockRecorder struct {
-	mock *MockRevisionQuantizationGridProvider
+// MockRevisionQuantizationProviderMockRecorder is the mock recorder for MockRevisionQuantizationProvider.
+type MockRevisionQuantizationProviderMockRecorder struct {
+	mock *MockRevisionQuantizationProvider
 }
 
-// NewMockRevisionQuantizationGridProvider creates a new mock instance.
-func NewMockRevisionQuantizationGridProvider(ctrl *gomock.Controller) *MockRevisionQuantizationGridProvider {
-	mock := &MockRevisionQuantizationGridProvider{ctrl: ctrl}
-	mock.recorder = &MockRevisionQuantizationGridProviderMockRecorder{mock}
+// NewMockRevisionQuantizationProvider creates a new mock instance.
+func NewMockRevisionQuantizationProvider(ctrl *gomock.Controller) *MockRevisionQuantizationProvider {
+	mock := &MockRevisionQuantizationProvider{ctrl: ctrl}
+	mock.recorder = &MockRevisionQuantizationProviderMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockRevisionQuantizationGridProvider) EXPECT() *MockRevisionQuantizationGridProviderMockRecorder {
+func (m *MockRevisionQuantizationProvider) EXPECT() *MockRevisionQuantizationProviderMockRecorder {
 	return m.recorder
 }
 
-// RevisionQuantizationGrid mocks base method.
-func (m *MockRevisionQuantizationGridProvider) RevisionQuantizationGrid() datastore.RevisionQuantizationGrid {
+// RevisionQuantization mocks base method.
+func (m *MockRevisionQuantizationProvider) RevisionQuantization() datastore.RevisionQuantization {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RevisionQuantizationGrid")
-	ret0, _ := ret[0].(datastore.RevisionQuantizationGrid)
+	ret := m.ctrl.Call(m, "RevisionQuantization")
+	ret0, _ := ret[0].(datastore.RevisionQuantization)
 	return ret0
 }
 
-// RevisionQuantizationGrid indicates an expected call of RevisionQuantizationGrid.
-func (mr *MockRevisionQuantizationGridProviderMockRecorder) RevisionQuantizationGrid() *gomock.Call {
+// RevisionQuantization indicates an expected call of RevisionQuantization.
+func (mr *MockRevisionQuantizationProviderMockRecorder) RevisionQuantization() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevisionQuantizationGrid", reflect.TypeOf((*MockRevisionQuantizationGridProvider)(nil).RevisionQuantizationGrid))
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevisionQuantization", reflect.TypeOf((*MockRevisionQuantizationProvider)(nil).RevisionQuantization))
 }
 
-// MockRevisionQuantizationGrid is a mock of RevisionQuantizationGrid interface.
-type MockRevisionQuantizationGrid struct {
+// MockRevisionQuantization is a mock of RevisionQuantization interface.
+type MockRevisionQuantization struct {
 	ctrl     *gomock.Controller
-	recorder *MockRevisionQuantizationGridMockRecorder
+	recorder *MockRevisionQuantizationMockRecorder
 	isgomock struct{}
 }
 
-// MockRevisionQuantizationGridMockRecorder is the mock recorder for MockRevisionQuantizationGrid.
-type MockRevisionQuantizationGridMockRecorder struct {
-	mock *MockRevisionQuantizationGrid
+// MockRevisionQuantizationMockRecorder is the mock recorder for MockRevisionQuantization.
+type MockRevisionQuantizationMockRecorder struct {
+	mock *MockRevisionQuantization
 }
 
-// NewMockRevisionQuantizationGrid creates a new mock instance.
-func NewMockRevisionQuantizationGrid(ctrl *gomock.Controller) *MockRevisionQuantizationGrid {
-	mock := &MockRevisionQuantizationGrid{ctrl: ctrl}
-	mock.recorder = &MockRevisionQuantizationGridMockRecorder{mock}
+// NewMockRevisionQuantization creates a new mock instance.
+func NewMockRevisionQuantization(ctrl *gomock.Controller) *MockRevisionQuantization {
+	mock := &MockRevisionQuantization{ctrl: ctrl}
+	mock.recorder = &MockRevisionQuantizationMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockRevisionQuantizationGrid) EXPECT() *MockRevisionQuantizationGridMockRecorder {
+func (m *MockRevisionQuantization) EXPECT() *MockRevisionQuantizationMockRecorder {
 	return m.recorder
 }
 
 // Boundary mocks base method.
-func (m *MockRevisionQuantizationGrid) Boundary(k int64) datastore.Revision {
+func (m *MockRevisionQuantization) Boundary(k int64) datastore.Revision {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Boundary", k)
 	ret0, _ := ret[0].(datastore.Revision)
@@ -2785,13 +2785,13 @@ func (m *MockRevisionQuantizationGrid) Boundary(k int64) datastore.Revision {
 }
 
 // Boundary indicates an expected call of Boundary.
-func (mr *MockRevisionQuantizationGridMockRecorder) Boundary(k any) *gomock.Call {
+func (mr *MockRevisionQuantizationMockRecorder) Boundary(k any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Boundary", reflect.TypeOf((*MockRevisionQuantizationGrid)(nil).Boundary), k)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Boundary", reflect.TypeOf((*MockRevisionQuantization)(nil).Boundary), k)
 }
 
 // Window mocks base method.
-func (m *MockRevisionQuantizationGrid) Window(rev datastore.Revision) (int64, bool) {
+func (m *MockRevisionQuantization) Window(rev datastore.Revision) (int64, bool) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Window", rev)
 	ret0, _ := ret[0].(int64)
@@ -2800,9 +2800,9 @@ func (m *MockRevisionQuantizationGrid) Window(rev datastore.Revision) (int64, bo
 }
 
 // Window indicates an expected call of Window.
-func (mr *MockRevisionQuantizationGridMockRecorder) Window(rev any) *gomock.Call {
+func (mr *MockRevisionQuantizationMockRecorder) Window(rev any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Window", reflect.TypeOf((*MockRevisionQuantizationGrid)(nil).Window), rev)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Window", reflect.TypeOf((*MockRevisionQuantization)(nil).Window), rev)
 }
 
 // MockRevision is a mock of Revision interface.
