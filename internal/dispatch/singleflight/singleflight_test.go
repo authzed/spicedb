@@ -3,6 +3,7 @@ package singleflight
 import (
 	"context"
 	"encoding/hex"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,9 +14,13 @@ import (
 	promclient "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/metadata"
+
+	"github.com/authzed/authzed-go/pkg/requestmeta"
 
 	"github.com/authzed/spicedb/internal/dispatch"
 	"github.com/authzed/spicedb/internal/dispatch/keys"
+	"github.com/authzed/spicedb/internal/middleware/dispatchstrategy"
 	"github.com/authzed/spicedb/pkg/datalayer"
 	v1 "github.com/authzed/spicedb/pkg/proto/dispatch/v1"
 	"github.com/authzed/spicedb/pkg/tuple"
@@ -203,6 +208,67 @@ func TestSingleFlightDispatcherDoesNotShareDebugChecks(t *testing.T) {
 	}
 	for _, resp := range debugResponses {
 		require.NotNil(t, resp.GetMetadata().GetDebugInfo(), "debug caller lost its trace")
+	}
+}
+
+func TestSingleFlightDispatcherStrategyOverrides(t *testing.T) {
+	const override = "prefer_secondary(['tiger'], duration('50ms'))"
+
+	req := &v1.DispatchCheckRequest{
+		ResourceRelation: tuple.RR("document", "view").ToCoreRR(),
+		ResourceIds:      []string{"foo"},
+		Subject:          tuple.ONRStringToCore("user", "tom", "..."),
+		Metadata: &v1.ResolverMeta{
+			AtRevision:     "1234",
+			TraversalBloom: v1.MustNewTraversalBloomFilter(defaultBloomFilterSize),
+			SchemaHash:     []byte(datalayer.NoSchemaHashForTesting),
+		},
+	}
+	withOverride := metadata.NewIncomingContext(t.Context(), metadata.Pairs(string(requestmeta.RequestDispatchStrategyKey), override))
+
+	for _, tc := range []struct {
+		name               string
+		opts               []Option
+		expectedDispatches int
+		// The overrides the delegate's dispatches run with, if they are known.
+		expectedOverrides []string
+	}{
+		{
+			// The flight runs with the context of its first caller, and the dispatches it
+			// makes read the override from it, so the check without an override must not join
+			// a flight with one, nor the other way around.
+			name:               "with overrides, only dispatches with the same override share a flight",
+			opts:               []Option{WithStrategyOverrides()},
+			expectedDispatches: 2,
+			expectedOverrides:  []string{override, ""},
+		},
+		{
+			// Overrides are disabled, so no dispatch looks up its override, and the flight
+			// runs with that of whichever check leads it.
+			name:               "without overrides, all identical dispatches share a flight",
+			expectedDispatches: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			delegate := &overrideRecordingDispatcher{delay: 100 * time.Millisecond}
+			disp := New(delegate, &keys.DirectKeyHandler{}, tc.opts...)
+
+			// Identical checks: two carry the same override, one carries none.
+			var wg sync.WaitGroup
+			for _, ctx := range []context.Context{withOverride, t.Context(), withOverride} {
+				wg.Go(func() {
+					_, err := disp.DispatchCheck(ctx, req.CloneVT())
+					assert.NoError(t, err)
+				})
+			}
+			wg.Wait()
+
+			seen := delegate.overrides()
+			require.Len(t, seen, tc.expectedDispatches)
+			if tc.expectedOverrides != nil {
+				require.ElementsMatch(t, tc.expectedOverrides, seen)
+			}
+		})
 	}
 }
 
@@ -609,6 +675,32 @@ func (d *debugAwareDispatcher) DispatchCheck(_ context.Context, req *v1.Dispatch
 		resp.Metadata.DebugInfo = &v1.DebugInformation{Check: &v1.CheckDebugTrace{}}
 	}
 	return resp, nil
+}
+
+// overrideRecordingDispatcher records the strategy override each check it receives runs with.
+// Only DispatchCheck is exercised.
+type overrideRecordingDispatcher struct {
+	dispatch.Dispatcher
+	delay time.Duration
+
+	mu   sync.Mutex
+	seen []string // GUARDED_BY(mu)
+}
+
+func (d *overrideRecordingDispatcher) DispatchCheck(ctx context.Context, _ *v1.DispatchCheckRequest) (*v1.DispatchCheckResponse, error) {
+	override, _ := dispatchstrategy.FromContext(ctx)
+	d.mu.Lock()
+	d.seen = append(d.seen, override)
+	d.mu.Unlock()
+
+	time.Sleep(d.delay)
+	return &v1.DispatchCheckResponse{Metadata: &v1.ResponseMeta{DispatchCount: 1}}, nil
+}
+
+func (d *overrideRecordingDispatcher) overrides() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.seen)
 }
 
 type mockDispatcher struct {

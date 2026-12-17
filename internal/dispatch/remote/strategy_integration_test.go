@@ -16,8 +16,10 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/authzed/authzed-go/pkg/requestmeta"
 	authzedv1 "github.com/authzed/authzed-go/proto/authzed/api/v1"
 
 	"github.com/authzed/spicedb/internal/dispatch"
@@ -180,7 +182,7 @@ func newStrategyTestDispatcher(t *testing.T, primary, secondary *fakeDispatchSvc
 
 // newMultiSecondaryTestDispatcher creates a dispatcher with the named secondaries and the given
 // dispatch expression for method.
-func newMultiSecondaryTestDispatcher(t *testing.T, primary *fakeDispatchSvc, secondaries map[string]*fakeDispatchSvc, method, expr string, startingDelay, maxPrimaryDelay time.Duration) dispatch.Dispatcher {
+func newMultiSecondaryTestDispatcher(t *testing.T, primary *fakeDispatchSvc, secondaries map[string]*fakeDispatchSvc, method, expr string, startingDelay, maxPrimaryDelay time.Duration, configure ...func(*ClusterDispatcherConfig)) dispatch.Dispatcher {
 	t.Helper()
 
 	conn := connectionForDispatching(t, primary)
@@ -196,13 +198,18 @@ func newMultiSecondaryTestDispatcher(t *testing.T, primary *fakeDispatchSvc, sec
 	parsed, err := ParseDispatchExpression(method, expr)
 	require.NoError(t, err)
 
-	d, err := NewClusterDispatcher(v1.NewDispatchServiceClient(conn), conn, ClusterDispatcherConfig{
+	config := ClusterDispatcherConfig{
 		KeyHandler:                  &keys.DirectKeyHandler{},
 		DispatchOverallTimeout:      30 * time.Second,
 		SecondaryDispatch:           secondaryDispatch,
 		SecondaryDispatchExprs:      map[string]*DispatchExpr{method: parsed},
 		StartingPrimaryHedgingDelay: startingDelay,
-	})
+	}
+	for _, fn := range configure {
+		fn(&config)
+	}
+
+	d, err := NewClusterDispatcher(v1.NewDispatchServiceClient(conn), conn, config)
 	require.NoError(t, err)
 	return d
 }
@@ -271,7 +278,7 @@ func TestCursorLockedSecondaryErrorStatusIsReturned(t *testing.T) {
 	secondary := &fakeDispatchSvc{dispatchCount: fromSecondary, errorOnLR2: status.Error(codes.ResourceExhausted, "secondary overloaded")}
 	d := newStrategyTestDispatcher(t, primary, secondary, "lookupresources", "prefer_secondary(['secondary'], duration('10s'))", time.Millisecond, 5*time.Millisecond)
 
-	cursorLocked := testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("lookupresources", cursorLockedStrategyName))
+	cursorLocked := testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("lookupresources", cursorLockedStrategyName, "config"))
 
 	stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupResources2Response](t.Context())
 	err := d.DispatchLookupResources2(testLR2Request([]string{secondaryCursorPrefix + "secondary", "rest"}), stream)
@@ -279,7 +286,7 @@ func TestCursorLockedSecondaryErrorStatusIsReturned(t *testing.T) {
 	require.Equal(t, uint32(0), primary.calls.Load())
 
 	// Counted as cursor_locked, not as the expression's strategy.
-	require.InDelta(t, cursorLocked+1, testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("lookupresources", cursorLockedStrategyName)), 0)
+	require.InDelta(t, cursorLocked+1, testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("lookupresources", cursorLockedStrategyName, "config")), 0)
 }
 
 func TestRepeatedSecondaryNameDispatchesOnce(t *testing.T) {
@@ -518,8 +525,8 @@ func TestStrategyChosenPerRequest(t *testing.T) {
 	secondary := &fakeDispatchSvc{dispatchCount: fromSecondary, sleepTime: 100 * time.Millisecond}
 	d := newStrategyTestDispatcher(t, primary, secondary, "check", expr, time.Millisecond, 5*time.Millisecond)
 
-	preferSecondaryCount := testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("check", "prefer_secondary"))
-	hedgedCount := testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("check", "hedged"))
+	preferSecondaryCount := testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("check", "prefer_secondary", "config"))
+	hedgedCount := testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("check", "hedged", "config"))
 
 	// prefer_secondary: the primary waits for the secondary, which answers.
 	resp, err := d.DispatchCheck(t.Context(), testCheckRequestFor("offloaded"))
@@ -533,8 +540,8 @@ func TestStrategyChosenPerRequest(t *testing.T) {
 	require.Equal(t, fromPrimary, resp.Metadata.DispatchCount)
 	require.Equal(t, uint32(1), primary.calls.Load())
 
-	require.InDelta(t, preferSecondaryCount+1, testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("check", "prefer_secondary")), 0)
-	require.InDelta(t, hedgedCount+1, testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("check", "hedged")), 0)
+	require.InDelta(t, preferSecondaryCount+1, testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("check", "prefer_secondary", "config")), 0)
+	require.InDelta(t, hedgedCount+1, testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues("check", "hedged", "config")), 0)
 }
 
 func TestInvalidStrategyArgumentFallsBackToPrimary(t *testing.T) {
@@ -703,7 +710,7 @@ func TestPreferPrimaryDispatchesToPrimaryOnly(t *testing.T) {
 			expr := "request.resource_relation.namespace == 'offloaded' ? prefer_secondary(['secondary'], duration('10s')) : prefer_primary()"
 			d := newStrategyTestDispatcher(t, primary, secondary, kind.method, expr, time.Hour, time.Hour)
 
-			hedgedRaces := testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues(kind.method, hedgedFunction))
+			hedgedRaces := testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues(kind.method, hedgedFunction, "config"))
 
 			// The test requests' namespaces are not "offloaded", so prefer_primary() applies.
 			source, err := kind.run(t, d)
@@ -712,7 +719,214 @@ func TestPreferPrimaryDispatchesToPrimaryOnly(t *testing.T) {
 			require.Equal(t, uint32(0), secondary.calls.Load())
 
 			// There was no race, so none is counted.
-			require.InDelta(t, hedgedRaces, testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues(kind.method, hedgedFunction)), 0)
+			require.InDelta(t, hedgedRaces, testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues(kind.method, hedgedFunction, "config")), 0)
 		})
+	}
+}
+
+// withStrategyOverride returns ctx as if it served a request carrying the strategy override expr.
+func withStrategyOverride(ctx context.Context, expr string) context.Context {
+	return metadata.NewIncomingContext(ctx, metadata.Pairs(string(requestmeta.RequestDispatchStrategyKey), expr))
+}
+
+func TestStrategyOverride(t *testing.T) {
+	// The secondary is slower than the primary: under the configured hedged expression the
+	// primary answers, under a prefer_secondary override the secondary does.
+	const preferSecondary = "prefer_secondary(['secondary'], duration('10s'))"
+
+	for _, tc := range []struct {
+		name           string
+		unconfigured   bool // no expression configured for the request kinds
+		allowOverrides bool
+		override       string // the request's override, if any
+		kind           string // the dispatch made: see dispatchForOverride; a check if empty
+		expectedFrom   uint32 // the dispatch count of the participant that answers
+		// The strategy of the race, labeled by source, or empty if the dispatch is not raced.
+		expectedStrategy, expectedSource string
+		expectedEvalFailure              bool
+	}{
+		{
+			name:             "check uses the override",
+			allowOverrides:   true,
+			override:         preferSecondary,
+			expectedFrom:     fromSecondary,
+			expectedStrategy: preferSecondaryFunction,
+			expectedSource:   "override",
+		},
+		{
+			name:             "lookup subjects uses the override",
+			allowOverrides:   true,
+			override:         preferSecondary,
+			kind:             "lookupsubjects",
+			expectedFrom:     fromSecondary,
+			expectedStrategy: preferSecondaryFunction,
+			expectedSource:   "override",
+		},
+		{
+			name:             "lookup resources 2 uses the override",
+			allowOverrides:   true,
+			override:         preferSecondary,
+			kind:             "lookupresources2",
+			expectedFrom:     fromSecondary,
+			expectedStrategy: preferSecondaryFunction,
+			expectedSource:   "override",
+		},
+		{
+			name:             "lookup resources 3 uses the override",
+			allowOverrides:   true,
+			override:         preferSecondary,
+			kind:             "lookupresources3",
+			expectedFrom:     fromSecondary,
+			expectedStrategy: preferSecondaryFunction,
+			expectedSource:   "override",
+		},
+		{
+			// The continuation must run on the secondary that produced its cursor, so the
+			// override, which would send it to the primary, does not apply.
+			name:             "a continuation locked to a secondary ignores the override",
+			allowOverrides:   true,
+			override:         "prefer_primary()",
+			kind:             "lookupresources2-locked",
+			expectedFrom:     fromSecondary,
+			expectedStrategy: cursorLockedStrategyName,
+			expectedSource:   "config",
+		},
+		{
+			name:             "the configured expression applies without an override",
+			allowOverrides:   true,
+			expectedFrom:     fromPrimary,
+			expectedStrategy: hedgedFunction,
+			expectedSource:   "config",
+		},
+		{
+			name:             "the override applies without a configured expression",
+			unconfigured:     true,
+			allowOverrides:   true,
+			override:         preferSecondary,
+			expectedFrom:     fromSecondary,
+			expectedStrategy: preferSecondaryFunction,
+			expectedSource:   "override",
+		},
+		{
+			name:           "the primary answers alone without an override or a configured expression",
+			unconfigured:   true,
+			allowOverrides: true,
+			expectedFrom:   fromPrimary,
+		},
+		{
+			name:             "the override is ignored when overrides are disabled",
+			override:         preferSecondary,
+			expectedFrom:     fromPrimary,
+			expectedStrategy: hedgedFunction,
+			expectedSource:   "config",
+		},
+		{
+			name:                "an override this node cannot resolve falls back to the configured expression",
+			allowOverrides:      true,
+			override:            "prefer_secondary(['unknown'], duration('10s'))",
+			expectedFrom:        fromPrimary,
+			expectedStrategy:    hedgedFunction,
+			expectedSource:      "config",
+			expectedEvalFailure: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			primary := &fakeDispatchSvc{dispatchCount: fromPrimary}
+			secondary := &fakeDispatchSvc{dispatchCount: fromSecondary, sleepTime: 50 * time.Millisecond}
+
+			rpc := "check"
+			switch {
+			case tc.kind == "lookupsubjects":
+				rpc = "lookupsubjects"
+			case strings.HasPrefix(tc.kind, "lookupresources"):
+				rpc = "lookupresources"
+			}
+			d := newMultiSecondaryTestDispatcher(t, primary, map[string]*fakeDispatchSvc{"secondary": secondary}, rpc, "hedged(['secondary'])", time.Millisecond, 5*time.Millisecond,
+				func(config *ClusterDispatcherConfig) {
+					if tc.unconfigured {
+						config.SecondaryDispatchExprs = nil
+					}
+					if tc.allowOverrides {
+						overrides, err := NewStrategyOverrides([]string{"secondary"})
+						require.NoError(t, err)
+						config.StrategyOverrides = overrides
+					}
+				})
+
+			ctx := t.Context()
+			if tc.override != "" {
+				ctx = withStrategyOverride(ctx, tc.override)
+			}
+
+			strategyCount := func() float64 {
+				return testutil.ToFloat64(secondaryStrategyCounter.WithLabelValues(rpc, tc.expectedStrategy, tc.expectedSource))
+			}
+			evalFailures := func() float64 { return testutil.ToFloat64(exprEvalErrorsCounter.WithLabelValues(rpc)) }
+			races, failures := strategyCount(), evalFailures()
+
+			require.Equal(t, tc.expectedFrom, dispatchForOverride(ctx, t, d, tc.kind))
+			if tc.expectedFrom == fromSecondary {
+				// prefer_secondary's deadline is far away, so the primary never starts.
+				require.Equal(t, uint32(0), primary.calls.Load())
+			}
+			if tc.expectedStrategy == "" {
+				require.Equal(t, uint32(0), secondary.calls.Load())
+			} else {
+				require.InDelta(t, races+1, strategyCount(), 0)
+			}
+			if tc.expectedEvalFailure {
+				require.InDelta(t, failures+1, evalFailures(), 0)
+			} else {
+				require.InDelta(t, failures, evalFailures(), 0)
+			}
+		})
+	}
+}
+
+// dispatchForOverride makes a dispatch of the given kind, with ctx, and returns the dispatch
+// count of the participant that answered. The kinds are "check" (or empty), "lookupsubjects",
+// "lookupresources2", "lookupresources3", and "lookupresources2-locked": a lookupresources2
+// continuation whose cursor is locked to the secondary.
+func dispatchForOverride(ctx context.Context, t *testing.T, d dispatch.Dispatcher, kind string) uint32 {
+	t.Helper()
+
+	switch kind {
+	case "", "check":
+		resp, err := d.DispatchCheck(ctx, testCheckRequest())
+		require.NoError(t, err)
+		return resp.Metadata.DispatchCount
+
+	case "lookupsubjects":
+		stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupSubjectsResponse](ctx)
+		require.NoError(t, d.DispatchLookupSubjects(testLSRequest(), stream))
+		require.NotEmpty(t, stream.Results())
+		return stream.Results()[0].Metadata.DispatchCount
+
+	case "lookupresources2", "lookupresources2-locked":
+		var cursor []string
+		if kind == "lookupresources2-locked" {
+			cursor = []string{secondaryCursorPrefix + "secondary", "rest"}
+		}
+		stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupResources2Response](ctx)
+		require.NoError(t, d.DispatchLookupResources2(testLR2Request(cursor), stream))
+		require.NotEmpty(t, stream.Results())
+		return stream.Results()[0].Metadata.DispatchCount
+
+	case "lookupresources3":
+		stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupResources3Response](ctx)
+		require.NoError(t, d.DispatchLookupResources3(testLR3Request(), stream))
+		require.NotEmpty(t, stream.Results())
+		require.NotEmpty(t, stream.Results()[0].Items)
+
+		// The fake's resource IDs are "<dispatchCount>-<index>".
+		source, _, ok := strings.Cut(stream.Results()[0].Items[0].ResourceId, "-")
+		require.True(t, ok)
+		count, err := strconv.ParseUint(source, 10, 32)
+		require.NoError(t, err)
+		return uint32(count)
+
+	default:
+		require.FailNow(t, "unknown dispatch kind", kind)
+		return 0
 	}
 }
