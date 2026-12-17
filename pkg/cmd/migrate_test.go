@@ -189,6 +189,85 @@ func TestMigrateRunPassesFlagsAsExtraConfig(t *testing.T) {
 	require.Equal(t, engineName, received.ExtraConfig["datastore-engine"])
 }
 
+//nolint:gosec // the credentials below are fixtures, not real secrets
+func TestMigrateConfigFromFlagsBuildsURIFromGranularFlags(t *testing.T) {
+	cmd := &cobra.Command{Use: "migrate [revision]", RunE: migrateRun}
+	RegisterMigrateFlags(cmd)
+	require.NoError(t, cmd.Flags().Parse([]string{
+		"--datastore-engine=postgres",
+		"--datastore-host=db.example.com",
+		"--datastore-username=spicedb",
+		"--datastore-password=secret",
+		"--datastore-database=spicedb",
+		"--datastore-conn-param=sslmode=require",
+	}))
+
+	cfg, err := migrateConfigFromFlags(cmd)
+	require.NoError(t, err)
+	require.Equal(t, "postgres://spicedb:secret@db.example.com:5432/spicedb?sslmode=require", cfg.DatastoreURI)
+}
+
+// TestMigrateConfigFromFlagsDoesNotExpandGranularFlags asserts that only an explicit
+// connection URI is expanded from the environment, so a password containing a dollar
+// sign is used as given.
+//
+//nolint:gosec // the credentials below are fixtures, not real secrets
+func TestMigrateConfigFromFlagsDoesNotExpandGranularFlags(t *testing.T) {
+	t.Setenv("MIGRATE_TEST_DB_HOST", "db.example.com")
+
+	cmd := &cobra.Command{Use: "migrate [revision]", RunE: migrateRun}
+	RegisterMigrateFlags(cmd)
+	require.NoError(t, cmd.Flags().Parse([]string{
+		"--datastore-engine=mysql",
+		"--datastore-host=db.example.com",
+		"--datastore-username=spicedb",
+		"--datastore-password=pa$MIGRATE_TEST_DB_HOST",
+		"--datastore-database=spicedb",
+	}))
+	cfg, err := migrateConfigFromFlags(cmd)
+	require.NoError(t, err)
+	require.Equal(t, "spicedb:pa$MIGRATE_TEST_DB_HOST@tcp(db.example.com:3306)/spicedb?parseTime=true", cfg.DatastoreURI)
+
+	cmd = &cobra.Command{Use: "migrate [revision]", RunE: migrateRun}
+	RegisterMigrateFlags(cmd)
+	require.NoError(t, cmd.Flags().Parse([]string{
+		"--datastore-engine=postgres",
+		"--datastore-conn-uri=postgres://$MIGRATE_TEST_DB_HOST:5432/spicedb",
+	}))
+	cfg, err = migrateConfigFromFlags(cmd)
+	require.NoError(t, err)
+	require.Equal(t, "postgres://db.example.com:5432/spicedb", cfg.DatastoreURI)
+}
+
+// TestMigrateConfigFromFlagsRejectsURIThatExpandsToNothing asserts that a connection
+// URI naming an unset variable still conflicts with the granular flags, as it does for
+// the commands that do not expand it.
+func TestMigrateConfigFromFlagsRejectsURIThatExpandsToNothing(t *testing.T) {
+	cmd := &cobra.Command{Use: "migrate [revision]", RunE: migrateRun}
+	RegisterMigrateFlags(cmd)
+	require.NoError(t, cmd.Flags().Parse([]string{
+		"--datastore-engine=postgres",
+		"--datastore-conn-uri=$MIGRATE_TEST_UNSET_VARIABLE",
+		"--datastore-host=db.example.com",
+	}))
+
+	_, err := migrateConfigFromFlags(cmd)
+	require.ErrorContains(t, err, "cannot specify both --datastore-conn-uri and --datastore-host")
+}
+
+func TestMigrateConfigFromFlagsRejectsURIWithGranularFlags(t *testing.T) {
+	cmd := &cobra.Command{Use: "migrate [revision]", RunE: migrateRun}
+	RegisterMigrateFlags(cmd)
+	require.NoError(t, cmd.Flags().Parse([]string{
+		"--datastore-engine=postgres",
+		"--datastore-conn-uri=postgres://db.example.com:5432/spicedb",
+		"--datastore-host=db.example.com",
+	}))
+
+	_, err := migrateConfigFromFlags(cmd)
+	require.ErrorContains(t, err, "cannot specify both --datastore-conn-uri and --datastore-host")
+}
+
 // nilDriver satisfies migrate.Driver so that a test engine can be registered;
 // no method on it is ever called.
 type nilDriver struct{}
