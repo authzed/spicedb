@@ -46,7 +46,7 @@ jobs:
       - name: "Create commit & pull request in target"
         if: "steps.check-changes.outputs.docs_changed == 'true'"
         id: "cpr"
-        uses: "peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1" # v8.1.1
+        uses: "peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1" # v8.1.3
         with:
           token: "${{ secrets.AUTHZEDBOT_REPO_SCOPED_TOKEN }}" # needs permission to push to authzed/docs
           path: "docs-repo"
@@ -73,7 +73,7 @@ jobs:
 
       - name: "Notify in Slack if failure"
         if: "${{ failure() }}"
-        uses: "slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d" # v4.0.0
+        uses: "slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa" # v4.1.0
         with:
           webhook: "${{ secrets.SLACK_BUILDS_WEBHOOK_URL }}"
           webhook-type: "incoming-webhook"
