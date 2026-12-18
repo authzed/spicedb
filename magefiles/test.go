@@ -133,6 +133,12 @@ func (Test) Steelthread(ctx context.Context) error {
 	return goTest(ctx, "./internal/services/steelthreadtesting/...", "-tags", "ci,steelthread", "-timeout", "15m", "-v")
 }
 
+// Oracle Run the tests that compare SpiceDB with the clingo oracle; needs clingo on the PATH or in SPICEDB_CLINGO
+func (Test) Oracle(ctx context.Context) error {
+	fmt.Println("running oracle tests")
+	return goTest(ctx, "./internal/services/integrationtesting/oracle/...", "-tags", "ci,oracle", "-timeout", "30m", "-count=1")
+}
+
 // RegenSteelthread Regenerate the steelthread tests
 func (Test) RegenSteelthread() error {
 	fmt.Println("regenerating steel thread tests")

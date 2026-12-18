@@ -1,3 +1,5 @@
+//go:build oracle
+
 package oracle_test
 
 import (
@@ -40,10 +42,7 @@ var objectIDs = []string{"a", "b", "c"}
 //
 // Run more cases with -rapid.checks=N; a failure prints a validation file to reproduce it.
 func TestGeneratedDataAgreesWithOracle(t *testing.T) {
-	clingo := oracle.ClingoFromEnv()
-	if clingo == nil {
-		t.Skip("clingo not found; install it or set SPICEDB_CLINGO")
-	}
+	clingo := requireClingo(t)
 
 	fileNames, err := testconfigs.List()
 	require.NoError(t, err)

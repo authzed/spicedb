@@ -1,3 +1,5 @@
+//go:build oracle
+
 package oracle_test
 
 import (
@@ -29,10 +31,7 @@ schema: |+
 // TestRecursionThroughExclusion covers schemas that recurse through an exclusion, where the
 // answer depends on the shape of the data.
 func TestRecursionThroughExclusion(t *testing.T) {
-	clingo := oracle.ClingoFromEnv()
-	if clingo == nil {
-		t.Skip("clingo not found; install it or set SPICEDB_CLINGO")
-	}
+	clingo := requireClingo(t)
 
 	tcs := []struct {
 		name          string

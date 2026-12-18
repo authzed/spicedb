@@ -1,3 +1,5 @@
+//go:build oracle
+
 package oracle_test
 
 import (
@@ -34,10 +36,7 @@ const absent = v1.LookupPermissionship_LOOKUP_PERMISSIONSHIP_UNSPECIFIED
 // the subject; for LookupSubjects, the subjects of the type that have the permission on the
 // resource.
 func TestOracleAgreesWithLookups(t *testing.T) {
-	clingo := oracle.ClingoFromEnv()
-	if clingo == nil {
-		t.Skip("clingo not found; install it or set SPICEDB_CLINGO")
-	}
+	clingo := requireClingo(t)
 
 	fileNames, err := testconfigs.List()
 	require.NoError(t, err)

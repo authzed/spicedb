@@ -1,3 +1,5 @@
+//go:build oracle
+
 package oracle_test
 
 import (
@@ -28,10 +30,7 @@ import (
 // TestOracleAgreesWithCheck compares the oracle with the accessibility set, which is built
 // from SpiceDB's own check, for every validation file.
 func TestOracleAgreesWithCheck(t *testing.T) {
-	clingo := oracle.ClingoFromEnv()
-	if clingo == nil {
-		t.Skip("clingo not found; install it or set SPICEDB_CLINGO")
-	}
+	clingo := requireClingo(t)
 
 	fileNames, err := testconfigs.List()
 	require.NoError(t, err)

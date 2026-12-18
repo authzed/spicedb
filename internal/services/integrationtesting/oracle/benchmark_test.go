@@ -1,3 +1,5 @@
+//go:build oracle
+
 package oracle_test
 
 import (
@@ -30,10 +32,7 @@ import (
 //	SPICEDB_CLINGO=clingo go test ./internal/services/integrationtesting/oracle/ \
 //		-run '^$' -bench BenchmarkExpectedAnswers -benchtime 5x -count 6
 func BenchmarkExpectedAnswers(b *testing.B) {
-	clingo := oracle.ClingoFromEnv()
-	if clingo == nil {
-		b.Skip("clingo not found; install it or set SPICEDB_CLINGO")
-	}
+	clingo := requireClingo(b)
 
 	fileNames, err := testconfigs.List()
 	require.NoError(b, err)

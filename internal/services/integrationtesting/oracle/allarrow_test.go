@@ -1,3 +1,5 @@
+//go:build oracle
+
 package oracle_test
 
 import (
@@ -38,10 +40,7 @@ relationships: |
 // userset contains itself. The consistency tests only check subjects written in
 // relationships, so they do not reach this case.
 func TestAllArrowOverSelfUserset(t *testing.T) {
-	clingo := oracle.ClingoFromEnv()
-	if clingo == nil {
-		t.Skip("clingo not found; install it or set SPICEDB_CLINGO")
-	}
+	clingo := requireClingo(t)
 
 	ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, time.Second, memdb.DisableGC)
 	require.NoError(t, err)

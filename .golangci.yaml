@@ -10,6 +10,7 @@ run:
     - "integration" # integration tests; explicit opt-in so they don't run during unit tests
     - "mage" # marks files as belonging to the mage build system (magefiles/)
     - "memoryprotection" # feature flag: swaps no-op for go-rtml memory usage provider (needs -ldflags=-checklinkname=0)
+    - "oracle" # tests that compare SpiceDB with the clingo oracle; needs clingo
     - "steelthread" # steel thread / golden-file tests against a real SpiceDB instance
     - "pgbouncer" # pgbouncer-specific postgres datastore tests (subset of datastore)
     - "postgres" # postgres-specific datastore tests (subset of datastore, excludes pgbouncer)

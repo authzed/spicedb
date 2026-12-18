@@ -124,6 +124,24 @@ jobs:
       - name: "Steelthread tests"
         run: "go run mage.go test:steelthread"
 
+  oracle:
+    name: "Oracle"
+    # amd64: the potassco PPA publishes no arm64 packages of clingo.
+    runs-on: "depot-ubuntu-24.04-4"
+    needs: "paths-filter"
+    if: |
+      needs.paths-filter.outputs.codechange == 'true'
+    steps:
+      - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7.0.1
+      - uses: "authzed/actions/setup-go@main"
+      - name: "Install clingo"
+        run: |
+          sudo add-apt-repository --yes ppa:potassco/stable
+          sudo apt-get install --yes --no-install-recommends clingo
+          clingo --version
+      - name: "Oracle tests"
+        run: "go run mage.go test:oracle"
+
   integration:
     name: "Integration Tests"
     # TODO: make these use arm once we find a set of compatible packages

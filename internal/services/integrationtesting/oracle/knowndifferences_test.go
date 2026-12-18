@@ -1,3 +1,5 @@
+//go:build oracle
+
 package oracle_test
 
 import (
