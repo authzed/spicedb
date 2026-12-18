@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -363,26 +364,56 @@ func (c Clingo) solve(ctx context.Context, program string) ([]membership, []byte
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
 	// clingo's exit code encodes the result (10 for SAT, 20 for UNSAT, 30 for SAT and
-	// exhausted), so only a missing output is an error.
-	_ = cmd.Run()
+	// exhausted, 65 for an error), so exiting with a code is not itself a failure; the
+	// result in the output says what happened. Anything else, such as clingo not starting
+	// or the context ending, is.
+	runErr := cmd.Run()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, fmt.Errorf("running clingo: %w", err)
+	}
+	var exitErr *exec.ExitError
+	if runErr != nil && !errors.As(runErr, &exitErr) {
+		return nil, nil, fmt.Errorf("running clingo: %w: %s", runErr, stderr.String())
+	}
+
 	var output struct {
 		Result string
-		Call   []struct {
+		Models struct {
+			Number int
+			More   string
+		}
+		Call []struct {
 			Witnesses []struct{ Value []string }
 		}
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &output); err != nil {
 		return nil, nil, fmt.Errorf("running clingo: %w: %s", err, stderr.String())
 	}
-
 	var witnesses [][]string
 	for _, call := range output.Call {
 		for _, w := range call.Witnesses {
 			witnesses = append(witnesses, w.Value)
 		}
 	}
-	if len(witnesses) != 1 {
+	complete := output.Models.More == "no"
+
+	// Only a definite result says how many models there are. Any other outcome, such as a
+	// program that fails to parse (UNKNOWN) or a search cut short, is an error, so that it
+	// is never mistaken for a paradox.
+	unexpected := func() error {
+		return fmt.Errorf("clingo did not finish: result %s, %d models found, search complete: %v: %s",
+			output.Result, len(witnesses), complete, stderr.String())
+	}
+	switch {
+	case output.Result == "UNSATISFIABLE" && complete && len(witnesses) == 0:
+		return nil, nil, NoUniqueModelError{Models: 0, Program: program, Output: stdout.Bytes()}
+	case output.Result == "SATISFIABLE" && len(witnesses) >= 2:
+		// Two models are enough to show the answer is ambiguous, whether or not there are more.
 		return nil, nil, NoUniqueModelError{Models: len(witnesses), Program: program, Output: stdout.Bytes()}
+	case output.Result == "SATISFIABLE" && len(witnesses) == 1 && complete:
+		// The one model.
+	default:
+		return nil, nil, unexpected()
 	}
 
 	model := make([]membership, 0, len(witnesses[0]))
