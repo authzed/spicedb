@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/ccoveille/go-safecast/v2"
@@ -277,7 +278,7 @@ func (rwt *crdbReadWriteTXN) WriteRelationships(ctx context.Context, mutations [
 	var bulkTouchCount int64
 
 	bulkDelete := rwt.queryDeleteTuples(nil)
-	bulkDeleteOr := sq.Or{}
+	var bulkDeleteKeys []any
 	var bulkDeleteCount int64
 
 	// Process the actual updates
@@ -337,7 +338,9 @@ func (rwt *crdbReadWriteTXN) WriteRelationships(ctx context.Context, mutations [
 
 		case tuple.UpdateOperationDelete:
 			rwt.relCountChange--
-			bulkDeleteOr = append(bulkDeleteOr, exactRelationshipClause(rel))
+			bulkDeleteKeys = append(bulkDeleteKeys,
+				rel.Resource.ObjectType, rel.Resource.ObjectID, rel.Resource.Relation,
+				rel.Subject.ObjectType, rel.Subject.ObjectID, rel.Subject.Relation)
 			bulkDeleteCount++
 
 		default:
@@ -347,7 +350,20 @@ func (rwt *crdbReadWriteTXN) WriteRelationships(ctx context.Context, mutations [
 	}
 
 	if bulkDeleteCount > 0 {
-		bulkDelete = bulkDelete.Where(bulkDeleteOr)
+		// One tuple IN list instead of an OR of exact-match clauses: CockroachDB plans
+		// a large OR whose terms differ in both resource and subject very slowly.
+		var in strings.Builder
+		fmt.Fprintf(&in, "(%s, %s, %s, %s, %s, %s) IN (",
+			schema.ColNamespace, schema.ColObjectID, schema.ColRelation,
+			schema.ColUsersetNamespace, schema.ColUsersetObjectID, schema.ColUsersetRelation)
+		for i := int64(0); i < bulkDeleteCount; i++ {
+			if i > 0 {
+				in.WriteString(", ")
+			}
+			in.WriteString("(?, ?, ?, ?, ?, ?)")
+		}
+		in.WriteString(")")
+		bulkDelete = bulkDelete.Where(sq.Expr(in.String(), bulkDeleteKeys...))
 		sql, args, err := bulkDelete.ToSql()
 		if err != nil {
 			return fmt.Errorf(errUnableToWriteRelationships, err)
@@ -378,17 +394,6 @@ func (rwt *crdbReadWriteTXN) WriteRelationships(ctx context.Context, mutations [
 	}
 
 	return nil
-}
-
-func exactRelationshipClause(r tuple.Relationship) sq.Eq {
-	return sq.Eq{
-		schema.ColNamespace:        r.Resource.ObjectType,
-		schema.ColObjectID:         r.Resource.ObjectID,
-		schema.ColRelation:         r.Resource.Relation,
-		schema.ColUsersetNamespace: r.Subject.ObjectType,
-		schema.ColUsersetObjectID:  r.Subject.ObjectID,
-		schema.ColUsersetRelation:  r.Subject.Relation,
-	}
 }
 
 func (rwt *crdbReadWriteTXN) DeleteRelationships(ctx context.Context, filter *v1.RelationshipFilter, opts ...options.DeleteOptionsOption) (datastore.DeleteRelationshipsResult, error) {
