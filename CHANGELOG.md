@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
+### Changed
+- We now use [Clingo](https://potassco.org/clingo) as an external verification mechanism for our consistency tests, which will increase our confidence in the implementation and provide a solid foundation for moving to the Query Planner as the primary computation implementation. (https://github.com/authzed/spicedb/pull/3500)
 
 ## [1.58.0] - 2026-12-14
 ### Added
