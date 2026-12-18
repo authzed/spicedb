@@ -326,6 +326,7 @@ func newCaveatEnv(defs []*core.CaveatDefinition, rels []tuple.Relationship) (*ca
 	// A parameter is open if some relationship uses a caveat without setting it: the request
 	// context decides its value, so every value it can take must be considered.
 	openTypes := map[string]paramType{}
+	openByCaveat := map[string]map[string]bool{}
 	for _, rel := range rels {
 		if rel.OptionalCaveat == nil {
 			continue
@@ -343,6 +344,17 @@ func newCaveatEnv(defs []*core.CaveatDefinition, rels []tuple.Relationship) (*ca
 				return nil, UnsupportedError{fmt.Sprintf("parameter %q has types %s and %s", name, existing, pt)}
 			}
 			openTypes[name] = pt
+			if openByCaveat[cav.name] == nil {
+				openByCaveat[cav.name] = map[string]bool{}
+			}
+			openByCaveat[cav.name][name] = true
+		}
+	}
+
+	// The domains below only reach every outcome of some shapes of expression.
+	for _, name := range slices.Sorted(maps.Keys(openByCaveat)) {
+		if err := env.caveats[name].checkCoverage(openByCaveat[name]); err != nil {
+			return nil, err
 		}
 	}
 
@@ -455,14 +467,20 @@ func (env *caveatEnv) literals(rels []tuple.Relationship) (map[string][]any, err
 
 // domainFor returns the values a parameter of the given type takes across worlds. It is
 // every literal of that type plus its neighbours, which reaches every outcome of
-// comparisons between parameters and literals.
+// comparisons between parameters and literals. checkCoverage refuses caveats that use
+// open parameters in any other way.
+//
+// Every ordered type also has at least two values, even without literals, so that two
+// parameters compared with each other (e.g. count < limit) take each value in turn and so
+// reach less than, equal and greater than. Arithmetic on parameters (e.g. count + 5 < limit)
+// is not covered by this.
 func domainFor(pt paramType, literals map[string][]any) ([]any, error) {
 	switch pt.name {
 	case "bool":
 		return []any{false, true}, nil
 
 	case "int", "uint":
-		values := map[int64]struct{}{0: {}}
+		values := map[int64]struct{}{0: {}, 1: {}}
 		for _, l := range literals["int"] {
 			v := l.(int64)
 			values[v-1], values[v], values[v+1] = struct{}{}, struct{}{}, struct{}{}
@@ -480,7 +498,7 @@ func domainFor(pt paramType, literals map[string][]any) ([]any, error) {
 		return out, nil
 
 	case "double":
-		values := map[float64]struct{}{0: {}}
+		values := map[float64]struct{}{0: {}, 0.5: {}}
 		for _, l := range literals["double"] {
 			v := l.(float64)
 			values[v-0.5], values[v], values[v+0.5] = struct{}{}, struct{}{}, struct{}{}
@@ -503,7 +521,9 @@ func domainFor(pt paramType, literals map[string][]any) ([]any, error) {
 			}
 		}
 		if len(values) == 0 {
-			values[time.Unix(0, 0).UTC().Format(time.RFC3339)] = struct{}{}
+			epoch := time.Unix(0, 0).UTC()
+			values[epoch.Format(time.RFC3339)] = struct{}{}
+			values[epoch.Add(time.Second).Format(time.RFC3339)] = struct{}{}
 		}
 		return toAny(slices.Sorted(maps.Keys(values))), nil
 

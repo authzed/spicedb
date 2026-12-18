@@ -559,3 +559,10 @@ prior to the Clingo facts being written.
 
 All worlds must be consistent and agree for the Clingo program to be considered valid, which produces the
 properties we want.
+
+#### Caveat Value Generation
+
+We ideally want to generate caveat values that return false, so we need to generate a set of representative input
+values that go beyond the values present in the validation file. For scalar values we generate values on either
+side of the given values, as well as a couple of random values, as alternatives. We also support a subset of
+more complex types; unsupported types are rejected by the framework and result in a test failure.
