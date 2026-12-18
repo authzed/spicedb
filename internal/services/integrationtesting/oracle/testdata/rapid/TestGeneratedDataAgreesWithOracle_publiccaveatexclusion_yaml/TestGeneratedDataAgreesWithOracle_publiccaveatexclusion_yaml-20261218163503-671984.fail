@@ -1,0 +1,51 @@
+# 2026/12/18 16:35:03.981473 [TestGeneratedDataAgreesWithOracle/publiccaveatexclusion.yaml] [rapid] draw count: 2
+# 2026/12/18 16:35:03.981481 [TestGeneratedDataAgreesWithOracle/publiccaveatexclusion.yaml] [rapid] draw slot0: oracle_test.slot{resourceType:"document", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd3f5e1e0), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:03.981496 [TestGeneratedDataAgreesWithOracle/publiccaveatexclusion.yaml] [rapid] draw subject0: "a"
+# 2026/12/18 16:35:03.981498 [TestGeneratedDataAgreesWithOracle/publiccaveatexclusion.yaml] [rapid] draw resource0: "a"
+# 2026/12/18 16:35:03.981500 [TestGeneratedDataAgreesWithOracle/publiccaveatexclusion.yaml] [rapid] draw slot1: oracle_test.slot{resourceType:"document", relation:"banned", allowed:(*corev1.AllowedRelation)(0x3c7fd3f5e600), caveat:(*corev1.CaveatDefinition)(0x3c7fd9862cb0), values:map[string][]interface {}{"somecondition":[]interface {}{0, 1, 42}}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:03.981506 [TestGeneratedDataAgreesWithOracle/publiccaveatexclusion.yaml] [rapid] draw subject1: "a"
+# 2026/12/18 16:35:03.981508 [TestGeneratedDataAgreesWithOracle/publiccaveatexclusion.yaml] [rapid] draw resource1: "a"
+# 2026/12/18 16:35:03.981510 [TestGeneratedDataAgreesWithOracle/publiccaveatexclusion.yaml] [rapid] draw rel1.somecondition.set: false
+# 2026/12/18 16:35:03.982629 [TestGeneratedDataAgreesWithOracle/publiccaveatexclusion.yaml] oracle: solving 2 objects in 5 worlds (3744 bytes of program)
+# 2026/12/18 16:35:03.985961 [TestGeneratedDataAgreesWithOracle/publiccaveatexclusion.yaml] oracle: 30 memberships hold across all worlds
+# 2026/12/18 16:35:03.987430 [TestGeneratedDataAgreesWithOracle/publiccaveatexclusion.yaml] check disagrees with the oracle:
+#   document:a#banned@user:a with map[somecondition:42]: oracle says false, check says MEMBER
+#   document:a#view@user:a with map[somecondition:42]: oracle says true, check says NOT_MEMBER
+# 
+# validation file, program and output saved to /tmp/TestGeneratedDataAgreesWithOraclepubliccaveatexclusion.yaml3719303456/001:
+# relationships: |-
+#     document:a#viewer@user:a
+#     document:a#banned@user:*[some_caveat]
+# schema: |+
+#     definition user {}
+# 
+#     caveat some_caveat(somecondition int) {
+#       somecondition == 42
+#     }
+# 
+#     definition document {
+#     	relation viewer: user
+#       relation banned: user:* with some_caveat | user
+#       permission view = viewer - banned
+#     }
+# 
+# 
+# 
+# 
+v0.4.8#12403061576893725577
+0x0
+0x38e38e38e38e4
+0x2
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x1
+0x0
+0x0
+0x0
+0x0
+0x0

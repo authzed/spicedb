@@ -281,8 +281,8 @@ func renderFile(schema string, rels []tuple.Relationship) string {
 }
 
 // compareCheck runs check for every resource and subject, and returns every disagreement
-// with the oracle. Wherever a caveat is involved, it also compares every world. Checks that
-// exceed their maximum depth are counted rather than reported.
+// with the oracle. The subjects are the ones written in relationships, and the oracle's
+// fresh subjects, which only wildcards grant.
 func compareCheck(
 	ctx context.Context,
 	dispatcher dispatch.Check,
@@ -296,6 +296,23 @@ func compareCheck(
 			subjects[tuple.StringONR(rel.Subject)] = rel.Subject
 		}
 	}
+	for _, fresh := range result.FreshSubjects {
+		subjects[tuple.StringONR(fresh)] = fresh
+	}
+	return compareCheckFor(ctx, dispatcher, revision, populated, result, slices.Collect(maps.Values(subjects)))
+}
+
+// compareCheckFor runs check for every resource and each of the subjects, and returns every
+// disagreement with the oracle. Wherever a caveat is involved, it also compares every world.
+// Checks that exceed their maximum depth are counted rather than reported.
+func compareCheckFor(
+	ctx context.Context,
+	dispatcher dispatch.Check,
+	revision datastore.Revision,
+	populated *validationfile.PopulatedValidationFile,
+	result *oracle.Result,
+	subjects []tuple.ObjectAndRelation,
+) (problems []string, depthErrors int) {
 	relations := map[string][]string{}
 	for _, def := range populated.NamespaceDefinitions {
 		for _, rel := range def.Relation {

@@ -1,0 +1,50 @@
+# 2026/12/18 16:33:32.404754 [TestGeneratedDataAgreesWithOracle/arrowovermultiexclusion.yaml] [rapid] draw count: 2
+# 2026/12/18 16:33:32.404762 [TestGeneratedDataAgreesWithOracle/arrowovermultiexclusion.yaml] [rapid] draw slot0: oracle_test.slot{resourceType:"group", relation:"direct_member", allowed:(*corev1.AllowedRelation)(0x3c7fd282b4a0), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:33:32.404775 [TestGeneratedDataAgreesWithOracle/arrowovermultiexclusion.yaml] [rapid] draw subject0: "a"
+# 2026/12/18 16:33:32.404777 [TestGeneratedDataAgreesWithOracle/arrowovermultiexclusion.yaml] [rapid] draw resource0: "a"
+# 2026/12/18 16:33:32.404780 [TestGeneratedDataAgreesWithOracle/arrowovermultiexclusion.yaml] [rapid] draw slot1: oracle_test.slot{resourceType:"group", relation:"excluded", allowed:(*corev1.AllowedRelation)(0x3c7fd282b500), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:33:32.404784 [TestGeneratedDataAgreesWithOracle/arrowovermultiexclusion.yaml] [rapid] draw subject1: "a"
+# 2026/12/18 16:33:32.404786 [TestGeneratedDataAgreesWithOracle/arrowovermultiexclusion.yaml] [rapid] draw resource1: "a"
+# 2026/12/18 16:33:32.405416 [TestGeneratedDataAgreesWithOracle/arrowovermultiexclusion.yaml] oracle: solving 3 objects in 1 worlds (3600 bytes of program)
+# 2026/12/18 16:33:32.409224 [TestGeneratedDataAgreesWithOracle/arrowovermultiexclusion.yaml] oracle: 8 memberships hold across all worlds
+# 2026/12/18 16:33:32.409599 [TestGeneratedDataAgreesWithOracle/arrowovermultiexclusion.yaml] check disagrees with the oracle:
+#   group:a#excluded@user:a: oracle says NOT_MEMBER, check says MEMBER
+#   group:a#view@user:a: oracle says MEMBER, check says NOT_MEMBER
+# 
+# validation file, program and output saved to /tmp/TestGeneratedDataAgreesWithOraclearrowovermultiexclusion.yaml3225331246/001:
+# relationships: |-
+#     group:a#direct_member@user:a
+#     group:a#excluded@user:*
+# schema: |+
+#     definition user {}
+# 
+#     definition group {
+#       relation direct_member: user
+#       relation excluded: user:*
+#       permission view = direct_member - excluded
+#     }
+# 
+#     definition resource {
+#       relation group: group
+#       permission view = group->view
+#     }
+# 
+# 
+# 
+# 
+v0.4.8#5498582278645145630
+0x0
+0x38e38e38e38e4
+0x2
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x1
+0x0
+0x0
+0x0
+0x0

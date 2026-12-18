@@ -1,0 +1,43 @@
+# 2026/12/18 16:37:29.417148 [TestGeneratedDataAgreesWithOracle/wildcardwithrightsideexclusion.yaml] [rapid] draw count: 2
+# 2026/12/18 16:37:29.417158 [TestGeneratedDataAgreesWithOracle/wildcardwithrightsideexclusion.yaml] [rapid] draw slot0: oracle_test.slot{resourceType:"test/resource", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd39f31a0), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:37:29.417179 [TestGeneratedDataAgreesWithOracle/wildcardwithrightsideexclusion.yaml] [rapid] draw subject0: "a"
+# 2026/12/18 16:37:29.417182 [TestGeneratedDataAgreesWithOracle/wildcardwithrightsideexclusion.yaml] [rapid] draw resource0: "a"
+# 2026/12/18 16:37:29.417184 [TestGeneratedDataAgreesWithOracle/wildcardwithrightsideexclusion.yaml] [rapid] draw slot1: oracle_test.slot{resourceType:"test/resource", relation:"banned", allowed:(*corev1.AllowedRelation)(0x3c7fd39f3260), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:37:29.417188 [TestGeneratedDataAgreesWithOracle/wildcardwithrightsideexclusion.yaml] [rapid] draw subject1: "a"
+# 2026/12/18 16:37:29.417189 [TestGeneratedDataAgreesWithOracle/wildcardwithrightsideexclusion.yaml] [rapid] draw resource1: "a"
+# 2026/12/18 16:37:29.417615 [TestGeneratedDataAgreesWithOracle/wildcardwithrightsideexclusion.yaml] oracle: solving 2 objects in 1 worlds (3141 bytes of program)
+# 2026/12/18 16:37:29.420667 [TestGeneratedDataAgreesWithOracle/wildcardwithrightsideexclusion.yaml] oracle: 6 memberships hold across all worlds
+# 2026/12/18 16:37:29.420962 [TestGeneratedDataAgreesWithOracle/wildcardwithrightsideexclusion.yaml] check disagrees with the oracle:
+#   test/resource:a#banned@test/user:a: oracle says NOT_MEMBER, check says MEMBER
+#   test/resource:a#view@test/user:a: oracle says MEMBER, check says NOT_MEMBER
+# 
+# validation file, program and output saved to /tmp/TestGeneratedDataAgreesWithOraclewildcardwithrightsideexclusion4219283769/001:
+# relationships: |-
+#     test/resource:a#viewer@test/user:a
+#     test/resource:a#banned@test/user:*
+# schema: |+
+#     definition test/user {}
+#     definition test/resource {
+#       relation viewer: test/user
+#       relation banned: test/user | test/user:*
+# 
+#       permission view = viewer - banned
+#     }
+# 
+# 
+v0.4.8#11179164422224302244
+0x0
+0x38e38e38e38e4
+0x2
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x38e38e38e38e4
+0x2
+0x0
+0x0
+0x0
+0x0

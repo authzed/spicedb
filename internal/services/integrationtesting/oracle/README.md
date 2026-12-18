@@ -105,7 +105,9 @@ member(World,object("example/document",ID),"view",Subject) :- example_document_v
 % queried/1: every definition paired with every object ID, whether or not that object
 %   appears in any relationship. These are the resources the oracle answers for, as the
 %   accessibility set covers them; e.g. queried(object("document","fred")) asks about a
-%   document named after a user, which should only contain its own usersets.
+%   document named after a user, which should only contain its own usersets. Each type
+%   a wildcard is written for also has a fresh object, "oracle_fresh_subject", which appears in
+%   no relationship: only a wildcard can grant it anything.
 concrete(object("example/document","firstdoc")).
 concrete(object("example/document","seconddoc")).
 concrete(object("example/user","fred")).
@@ -261,7 +263,7 @@ The generic rules at the top of every program turn these facts into `member` fac
 
 - **Direct subjects:** `relationship(W,R,Rel,subject(...))` gives `member(W,R,Rel,subject(...))`. This applies to usersets too, so `folder:shared#viewer` contains `group:eng#member` itself.
 - **Usersets:** if the subject is a userset (its relation is not `"..."`), every member of that userset is also a member. This rule is recursive, so `member(W, object("example/folder","shared"), "viewer", subject(object("example/user","tom"),"..."))` follows through `group:eng#member`. Nested groups follow the same way, to any depth.
-- **Wildcards:** `wildcard(Type)` grants every `concrete` object of that type, meaning every object of that type that appears in some relationship. The oracle can't enumerate every possible user ID, so it only answers for the IDs that appear in the test data.
+- **Wildcards:** `wildcard(Type)` grants every `concrete` object of that type, meaning every object of that type that appears in some relationship. The oracle can't enumerate every possible user ID, so it answers for the IDs that appear in the test data, plus one *fresh* object of each type a wildcard is written for: `oracle_fresh_subject`, which appears in no relationship. Every other subject could also be granted directly, so the fresh subject is the only one that tests what the wildcard grants by itself. The check and lookup comparisons include it.
 - **Self-membership:** every userset contains itself, for every `queried` resource and every `defined` relation or permission. This matches SpiceDB, where a check of `folder:shared#viewer@folder:shared#viewer` is true.
 
 The relation's type restrictions (`example/user | example/group#member`) aren't translated. SpiceDB enforces them when relationships are written, so the oracle only ever sees relationships that satisfy them.

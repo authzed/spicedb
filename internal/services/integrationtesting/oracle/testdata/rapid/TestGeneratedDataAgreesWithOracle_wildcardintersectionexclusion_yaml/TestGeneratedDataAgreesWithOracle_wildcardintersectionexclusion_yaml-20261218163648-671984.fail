@@ -1,0 +1,52 @@
+# 2026/12/18 16:36:48.355901 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] [rapid] draw count: 3
+# 2026/12/18 16:36:48.355907 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] [rapid] draw slot0: oracle_test.slot{resourceType:"test/resource", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd3ad3ce0), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:36:48.355929 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] [rapid] draw subject0: "a"
+# 2026/12/18 16:36:48.355930 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] [rapid] draw resource0: "a"
+# 2026/12/18 16:36:48.355930 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] [rapid] draw slot1: oracle_test.slot{resourceType:"test/resource", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd3ad3ce0), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:36:48.355932 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] [rapid] draw subject1: "a"
+# 2026/12/18 16:36:48.355932 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] [rapid] draw resource1: "a"
+# 2026/12/18 16:36:48.355933 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] [rapid] draw slot2: oracle_test.slot{resourceType:"test/resource", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd3ad3d40), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:36:48.355934 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] [rapid] draw subject2: "a"
+# 2026/12/18 16:36:48.355935 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] [rapid] draw resource2: "b"
+# 2026/12/18 16:36:48.356405 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] oracle: solving 4 objects in 1 worlds (4261 bytes of program)
+# 2026/12/18 16:36:48.360681 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] oracle: 13 memberships hold across all worlds
+# 2026/12/18 16:36:48.361244 [TestGeneratedDataAgreesWithOracle/wildcardintersectionexclusion.yaml] check disagrees with the oracle:
+#   test/resource:b#viewer@test/user:a: oracle says NOT_MEMBER, check says MEMBER
+# 
+# validation file, program and output saved to /tmp/TestGeneratedDataAgreesWithOraclewildcardintersectionexclusion.3330148300/001:
+# relationships: |-
+#     test/resource:a#viewer@test/user:a
+#     test/resource:b#viewer@test/user:*
+# schema: |+
+#     definition test/user {}
+#     definition test/resource {
+#       relation viewer: test/user | test/user:*
+#       relation reader: test/user
+#       relation banned: test/user
+#       permission allowed_readers = reader - banned
+#       permission view = viewer & allowed_readers
+#     }
+# 
+# 
+v0.4.8#2567885752762821730
+0x0
+0x38e38e38e38e4
+0x3
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x1
+0x0
+0x0
+0x0
+0x1

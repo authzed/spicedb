@@ -1,0 +1,54 @@
+# 2026/12/18 16:37:23.543285 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] [rapid] draw count: 3
+# 2026/12/18 16:37:23.543292 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] [rapid] draw slot0: oracle_test.slot{resourceType:"test/resource", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd6933e60), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:37:23.543303 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] [rapid] draw subject0: "a"
+# 2026/12/18 16:37:23.543305 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] [rapid] draw resource0: "a"
+# 2026/12/18 16:37:23.543306 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] [rapid] draw slot1: oracle_test.slot{resourceType:"test/resource", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd6933e60), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:37:23.543309 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] [rapid] draw subject1: "a"
+# 2026/12/18 16:37:23.543310 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] [rapid] draw resource1: "a"
+# 2026/12/18 16:37:23.543311 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] [rapid] draw slot2: oracle_test.slot{resourceType:"test/resource", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd4c5c000), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:37:23.543313 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] [rapid] draw subject2: "a"
+# 2026/12/18 16:37:23.543314 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] [rapid] draw resource2: "b"
+# 2026/12/18 16:37:23.543990 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] oracle: solving 4 objects in 1 worlds (4310 bytes of program)
+# 2026/12/18 16:37:23.548435 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] oracle: 16 memberships hold across all worlds
+# 2026/12/18 16:37:23.549305 [TestGeneratedDataAgreesWithOracle/wildcardwithnestedexclusions.yaml] check disagrees with the oracle:
+#   test/resource:b#view@test/user:a: oracle says NOT_MEMBER, check says MEMBER
+#   test/resource:b#viewer@test/user:a: oracle says NOT_MEMBER, check says MEMBER
+# 
+# validation file, program and output saved to /tmp/TestGeneratedDataAgreesWithOraclewildcardwithnestedexclusions.y3436556659/001:
+# relationships: |-
+#     test/resource:a#viewer@test/user:a
+#     test/resource:b#viewer@test/user:*
+# schema: |+
+#     definition test/user {}
+#     definition test/resource {
+#       relation viewer: test/user | test/user:*
+#       relation maybebanned: test/user
+#       relation notreallybanned: test/user
+# 
+#       permission possiblybanned = maybebanned - notreallybanned
+#       permission view = viewer - possiblybanned
+#     }
+# 
+# 
+v0.4.8#4720769845985880599
+0x0
+0x38e38e38e38e4
+0x3
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x1
+0x0
+0x0
+0x0
+0x1

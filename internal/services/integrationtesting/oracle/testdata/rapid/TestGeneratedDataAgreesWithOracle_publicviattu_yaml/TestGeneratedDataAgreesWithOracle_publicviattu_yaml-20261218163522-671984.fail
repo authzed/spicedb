@@ -1,0 +1,71 @@
+# 2026/12/18 16:35:22.314184 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw count: 5
+# 2026/12/18 16:35:22.314191 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw slot0: oracle_test.slot{resourceType:"test/folder", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd7f97200), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:22.314204 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw subject0: "a"
+# 2026/12/18 16:35:22.314205 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw resource0: "a"
+# 2026/12/18 16:35:22.314206 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw slot1: oracle_test.slot{resourceType:"test/folder", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd7f97200), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:22.314210 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw subject1: "a"
+# 2026/12/18 16:35:22.314211 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw resource1: "a"
+# 2026/12/18 16:35:22.314212 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw slot2: oracle_test.slot{resourceType:"test/folder", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd7f97200), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:22.314213 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw subject2: "a"
+# 2026/12/18 16:35:22.314214 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw resource2: "a"
+# 2026/12/18 16:35:22.314214 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw slot3: oracle_test.slot{resourceType:"test/folder", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd7f97200), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:22.314217 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw subject3: "a"
+# 2026/12/18 16:35:22.314218 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw resource3: "a"
+# 2026/12/18 16:35:22.314218 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw slot4: oracle_test.slot{resourceType:"test/folder", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd7f97260), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:22.314220 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw subject4: "a"
+# 2026/12/18 16:35:22.314220 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] [rapid] draw resource4: "b"
+# 2026/12/18 16:35:22.314794 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] oracle: solving 6 objects in 1 worlds (3111 bytes of program)
+# 2026/12/18 16:35:22.318307 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] oracle: 7 memberships hold across all worlds
+# 2026/12/18 16:35:22.318684 [TestGeneratedDataAgreesWithOracle/publicviattu.yaml] check disagrees with the oracle:
+#   test/folder:b#viewer@test/user:a: oracle says NOT_MEMBER, check says MEMBER
+# 
+# validation file, program and output saved to /tmp/TestGeneratedDataAgreesWithOraclepublicviattu.yaml2622610476/001:
+# relationships: |-
+#     test/folder:a#viewer@test/user:a
+#     test/folder:b#viewer@test/user:*
+# schema: |+
+#     definition test/user {}
+#     definition test/folder {
+#       relation viewer: test/user | test/user:*
+#     }
+#     definition test/resource {
+#       relation parent: test/folder
+# 
+#       permission view = parent->viewer
+#     }
+# 
+# 
+v0.4.8#13629485907945847505
+0x0
+0x6b74f03291620
+0x5
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x1
+0x0
+0x0
+0x0
+0x1

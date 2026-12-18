@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,10 @@ type Result struct {
 
 	// Objects are the resources the answers cover: every definition, for every object ID.
 	Objects []tuple.ObjectAndRelation
+
+	// FreshSubjects are the subjects that appear in no relationship: one for each type that
+	// a wildcard is written for, with the ID FreshObjectID. Only a wildcard can grant them.
+	FreshSubjects []tuple.ObjectAndRelation
 
 	// Program is the answer set program given to clingo.
 	Program string
@@ -155,11 +160,12 @@ func Compute(ctx context.Context, clingo Clingo, populated *validationfile.Popul
 	o.logf("oracle: %d memberships hold across all worlds", len(model))
 
 	result := &Result{
-		Worlds:  program.Worlds,
-		Objects: program.Objects,
-		Program: program.Text,
-		Output:  output,
-		holdsIn: map[string]*mapz.Set[int]{},
+		Worlds:        program.Worlds,
+		Objects:       program.Objects,
+		FreshSubjects: program.FreshSubjects,
+		Program:       program.Text,
+		Output:        output,
+		holdsIn:       map[string]*mapz.Set[int]{},
 	}
 	for _, found := range model {
 		worlds, ok := result.holdsIn[found.permission]
@@ -184,7 +190,15 @@ type Program struct {
 
 	// Objects are the resources the answers cover: every definition, for every object ID.
 	Objects []tuple.ObjectAndRelation
+
+	// FreshSubjects are as in Result.
+	FreshSubjects []tuple.ObjectAndRelation
 }
+
+// FreshObjectID is the ID of the fresh subjects: objects that appear in no relationship, and
+// that so can only be granted a permission by a wildcard. Testing only the subjects written
+// in relationships would never show what a wildcard grants to everyone else.
+const FreshObjectID = "oracle_fresh_subject"
 
 // BuildProgram translates the validation file into an answer set program, as of the given
 // time, without solving it. Compute solves the same program.
@@ -200,13 +214,22 @@ func BuildProgram(populated *validationfile.PopulatedValidationFile, now time.Ti
 	}
 
 	// Answers cover every definition for every object ID, as the accessibility set does,
-	// while wildcards expand to the objects written in relationships.
+	// while wildcards expand to the objects written in relationships. Each type a wildcard
+	// is written for also has a fresh subject, which appears in no relationship.
 	objectIDs := mapz.NewSet[string]()
 	concrete := mapz.NewSet[tuple.ObjectAndRelation]()
+	wildcardTypes := mapz.NewSet[string]()
 	for _, rel := range populated.Relationships {
+		for _, onr := range []tuple.ObjectAndRelation{rel.Resource, rel.Subject} {
+			if onr.ObjectID == FreshObjectID {
+				return nil, fmt.Errorf("relationship %s uses the ID reserved for fresh subjects", tuple.MustString(rel))
+			}
+		}
 		objectIDs.Add(rel.Resource.ObjectID)
 		concrete.Add(tuple.ONR(rel.Resource.ObjectType, rel.Resource.ObjectID, tuple.Ellipsis))
-		if rel.Subject.ObjectID != tuple.PublicWildcard {
+		if rel.Subject.ObjectID == tuple.PublicWildcard {
+			wildcardTypes.Add(rel.Subject.ObjectType)
+		} else {
 			objectIDs.Add(rel.Subject.ObjectID)
 			concrete.Add(tuple.ONR(rel.Subject.ObjectType, rel.Subject.ObjectID, tuple.Ellipsis))
 		}
@@ -216,6 +239,13 @@ func BuildProgram(populated *validationfile.PopulatedValidationFile, now time.Ti
 		for _, id := range objectIDs.AsSlice() {
 			objects = append(objects, tuple.ONR(def.Name, id, tuple.Ellipsis))
 		}
+	}
+	freshSubjects := make([]tuple.ObjectAndRelation, 0, wildcardTypes.Len())
+	for _, typ := range slices.Sorted(slices.Values(wildcardTypes.AsSlice())) {
+		fresh := tuple.ONR(typ, FreshObjectID, tuple.Ellipsis)
+		freshSubjects = append(freshSubjects, fresh)
+		objects = append(objects, fresh)
+		concrete.Add(fresh)
 	}
 
 	// The section comments are for readers of the program; clingo ignores them.
@@ -228,7 +258,9 @@ func BuildProgram(populated *validationfile.PopulatedValidationFile, now time.Ti
 		"% queried/1: every definition paired with every object ID, whether or not that object\n" +
 		"%   appears in any relationship. These are the resources the oracle answers for, as the\n" +
 		"%   accessibility set covers them; e.g. queried(object(\"document\",\"fred\")) asks about a\n" +
-		"%   document named after a user, which should only contain its own usersets.\n")
+		"%   document named after a user, which should only contain its own usersets. Each type\n" +
+		"%   a wildcard is written for also has a fresh object, \"" + FreshObjectID + "\", which appears in\n" +
+		"%   no relationship: only a wildcard can grant it anything.\n")
 	program.WriteString(translateFacts(objects, concrete.AsSlice()))
 	for index, world := range env.worlds {
 		var live []tuple.Relationship
@@ -252,7 +284,7 @@ func BuildProgram(populated *validationfile.PopulatedValidationFile, now time.Ti
 		program.WriteString(translateWorld(index, live))
 	}
 
-	return &Program{Text: program.String(), Worlds: env.worlds, Objects: objects}, nil
+	return &Program{Text: program.String(), Worlds: env.worlds, Objects: objects, FreshSubjects: freshSubjects}, nil
 }
 
 // NoUniqueModelError is returned when a world has no answer, or more than one: the data is

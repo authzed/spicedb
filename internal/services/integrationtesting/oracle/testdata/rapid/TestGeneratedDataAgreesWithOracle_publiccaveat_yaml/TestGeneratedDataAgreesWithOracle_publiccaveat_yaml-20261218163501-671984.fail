@@ -1,0 +1,86 @@
+# 2026/12/18 16:35:01.065011 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw count: 6
+# 2026/12/18 16:35:01.065019 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw slot0: oracle_test.slot{resourceType:"document", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd60d59e0), caveat:(*corev1.CaveatDefinition)(0x3c7fe08869a0), values:map[string][]interface {}{"somecondition":[]interface {}{0, 1, 42}}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:01.065031 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw subject0: "a"
+# 2026/12/18 16:35:01.065033 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw resource0: "a"
+# 2026/12/18 16:35:01.065037 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw rel0.somecondition.set: false
+# 2026/12/18 16:35:01.065039 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw slot1: oracle_test.slot{resourceType:"document", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd60d59e0), caveat:(*corev1.CaveatDefinition)(0x3c7fe08869a0), values:map[string][]interface {}{"somecondition":[]interface {}{0, 1, 42}}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:01.065043 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw subject1: "a"
+# 2026/12/18 16:35:01.065043 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw resource1: "a"
+# 2026/12/18 16:35:01.065045 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw slot2: oracle_test.slot{resourceType:"document", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd60d59e0), caveat:(*corev1.CaveatDefinition)(0x3c7fe08869a0), values:map[string][]interface {}{"somecondition":[]interface {}{0, 1, 42}}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:01.065048 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw subject2: "a"
+# 2026/12/18 16:35:01.065049 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw resource2: "a"
+# 2026/12/18 16:35:01.065050 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw slot3: oracle_test.slot{resourceType:"document", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd60d59e0), caveat:(*corev1.CaveatDefinition)(0x3c7fe08869a0), values:map[string][]interface {}{"somecondition":[]interface {}{0, 1, 42}}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:01.065053 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw subject3: "a"
+# 2026/12/18 16:35:01.065054 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw resource3: "a"
+# 2026/12/18 16:35:01.065055 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw slot4: oracle_test.slot{resourceType:"document", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd60d59e0), caveat:(*corev1.CaveatDefinition)(0x3c7fe08869a0), values:map[string][]interface {}{"somecondition":[]interface {}{0, 1, 42}}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:01.065057 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw subject4: "a"
+# 2026/12/18 16:35:01.065058 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw resource4: "a"
+# 2026/12/18 16:35:01.065059 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw slot5: oracle_test.slot{resourceType:"document", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd60d5a40), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:35:01.065061 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw subject5: "a"
+# 2026/12/18 16:35:01.065062 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] [rapid] draw resource5: "b"
+# 2026/12/18 16:35:01.065719 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] oracle: solving 4 objects in 5 worlds (3560 bytes of program)
+# 2026/12/18 16:35:01.068918 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] oracle: 40 memberships hold across all worlds
+# 2026/12/18 16:35:01.069860 [TestGeneratedDataAgreesWithOracle/publiccaveat.yaml] check disagrees with the oracle:
+#   document:a#view@user:a with map[somecondition:42]: oracle says false, check says MEMBER
+#   document:a#viewer@user:a with map[somecondition:42]: oracle says false, check says MEMBER
+# 
+# validation file, program and output saved to /tmp/TestGeneratedDataAgreesWithOraclepubliccaveat.yaml1364515815/001:
+# relationships: |-
+#     document:a#viewer@user:*[some_caveat]
+#     document:b#viewer@user:a
+# schema: |+
+#     definition user {}
+# 
+#     caveat some_caveat(somecondition int) {
+#       somecondition == 42
+#     }
+# 
+#     definition document {
+#     	relation viewer: user:* with some_caveat | user
+#       permission view = viewer
+#     }
+# 
+# 
+# 
+# 
+v0.4.8#18040000166823424339
+0x0
+0x6b74f03291620
+0x6
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x1
+0x0
+0x0
+0x0
+0x1

@@ -1,0 +1,97 @@
+# 2026/12/18 16:34:51.992309 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw count: 8
+# 2026/12/18 16:34:51.992316 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw slot0: oracle_test.slot{resourceType:"test/resource", relation:"editor", allowed:(*corev1.AllowedRelation)(0x3c7fd4821860), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:34:51.992327 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw subject0: "a"
+# 2026/12/18 16:34:51.992328 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw resource0: "a"
+# 2026/12/18 16:34:51.992330 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw slot1: oracle_test.slot{resourceType:"test/resource", relation:"editor", allowed:(*corev1.AllowedRelation)(0x3c7fd4821860), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:34:51.992334 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw subject1: "a"
+# 2026/12/18 16:34:51.992335 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw resource1: "a"
+# 2026/12/18 16:34:51.992336 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw slot2: oracle_test.slot{resourceType:"test/resource", relation:"editor", allowed:(*corev1.AllowedRelation)(0x3c7fd4821860), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:34:51.992338 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw subject2: "a"
+# 2026/12/18 16:34:51.992339 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw resource2: "a"
+# 2026/12/18 16:34:51.992340 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw slot3: oracle_test.slot{resourceType:"test/resource", relation:"editor", allowed:(*corev1.AllowedRelation)(0x3c7fd4821860), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:34:51.992343 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw subject3: "a"
+# 2026/12/18 16:34:51.992344 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw resource3: "a"
+# 2026/12/18 16:34:51.992345 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw slot4: oracle_test.slot{resourceType:"test/resource", relation:"editor", allowed:(*corev1.AllowedRelation)(0x3c7fd4821860), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:34:51.992347 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw subject4: "a"
+# 2026/12/18 16:34:51.992348 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw resource4: "a"
+# 2026/12/18 16:34:51.992349 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw slot5: oracle_test.slot{resourceType:"test/resource", relation:"editor", allowed:(*corev1.AllowedRelation)(0x3c7fd4821860), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:34:51.992350 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw subject5: "a"
+# 2026/12/18 16:34:51.992351 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw resource5: "a"
+# 2026/12/18 16:34:51.992352 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw slot6: oracle_test.slot{resourceType:"test/resource", relation:"editor", allowed:(*corev1.AllowedRelation)(0x3c7fd4821860), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:34:51.992354 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw subject6: "a"
+# 2026/12/18 16:34:51.992355 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw resource6: "a"
+# 2026/12/18 16:34:51.992356 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw slot7: oracle_test.slot{resourceType:"test/resource", relation:"viewer", allowed:(*corev1.AllowedRelation)(0x3c7fd4821920), caveat:(*corev1.CaveatDefinition)(nil), values:map[string][]interface {}{}, alwaysSet:map[string]bool{}, expiration:false}
+# 2026/12/18 16:34:51.992359 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw subject7: "a"
+# 2026/12/18 16:34:51.992360 [TestGeneratedDataAgreesWithOracle/public.yaml] [rapid] draw resource7: "a"
+# 2026/12/18 16:34:51.992965 [TestGeneratedDataAgreesWithOracle/public.yaml] oracle: solving 3 objects in 1 worlds (3226 bytes of program)
+# 2026/12/18 16:34:51.996812 [TestGeneratedDataAgreesWithOracle/public.yaml] oracle: 7 memberships hold across all worlds
+# 2026/12/18 16:34:51.997106 [TestGeneratedDataAgreesWithOracle/public.yaml] check disagrees with the oracle:
+#   test/resource:a#viewer@test/user:a: oracle says NOT_MEMBER, check says MEMBER
+# 
+# validation file, program and output saved to /tmp/TestGeneratedDataAgreesWithOraclepublic.yaml1307603094/001:
+# relationships: |-
+#     test/resource:a#editor@test/user:a
+#     test/resource:a#viewer@test/user:*
+# schema: |+
+#     definition test/user {}
+#     definition test/anotherkindofuser {}
+#     definition test/resource {
+#       relation editor: test/user
+#       relation viewer: test/user | test/user:* | test/anotherkindofuser | test/anotherkindofuser:*
+# 
+#       permission view = viewer + editor
+#     }
+# 
+# 
+v0.4.8#18252637447795123767
+0x0
+0x9867f1f40f739
+0x8
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x38e38e38e38e4
+0x2
+0x0
+0x0
+0x0
+0x0
