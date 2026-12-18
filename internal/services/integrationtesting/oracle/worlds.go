@@ -9,6 +9,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ccoveille/go-safecast/v2"
+
 	"github.com/authzed/cel-go/cel"
 	"github.com/authzed/cel-go/common/ast"
 	celtypes "github.com/authzed/cel-go/common/types"
@@ -25,10 +27,10 @@ const maxWorlds = 4096
 // leaves unset. It is the caveat context of a request, in the form a request takes it.
 type World map[string]any
 
-// ErrUnsupported is returned for inputs the oracle cannot model yet.
-type ErrUnsupported struct{ Reason string }
+// UnsupportedError is returned for inputs the oracle cannot model yet.
+type UnsupportedError struct{ Reason string }
 
-func (e ErrUnsupported) Error() string { return "unsupported by the oracle: " + e.Reason }
+func (e UnsupportedError) Error() string { return "unsupported by the oracle: " + e.Reason }
 
 // paramType is the type of a caveat parameter, as written in the schema.
 type paramType struct {
@@ -57,7 +59,7 @@ func decodeParamType(ref *core.CaveatTypeReference) (paramType, error) {
 		pt.child = &child
 	case "ipaddress":
 		// A SpiceDB extension to CEL rather than part of CEL, so not available here.
-		return paramType{}, ErrUnsupported{"parameters of type ipaddress"}
+		return paramType{}, UnsupportedError{"parameters of type ipaddress"}
 	}
 	return pt, nil
 }
@@ -128,11 +130,19 @@ func (pt paramType) convert(value any) (any, error) {
 			if v != math.Trunc(v) {
 				return fail()
 			}
-			n = int64(v)
+			converted, err := safecast.Convert[int64](v)
+			if err != nil {
+				return fail()
+			}
+			n = converted
 		case int64:
 			n = v
 		case uint64:
-			n = int64(v)
+			converted, err := safecast.Convert[int64](v)
+			if err != nil {
+				return fail()
+			}
+			n = converted
 		default:
 			return fail()
 		}
@@ -303,7 +313,7 @@ func newCaveatEnv(defs []*core.CaveatDefinition, rels []tuple.Relationship) (*ca
 	env := &caveatEnv{caveats: map[string]caveat{}}
 	for _, def := range defs {
 		cav, err := compileCaveat(def)
-		var unsupported ErrUnsupported
+		var unsupported UnsupportedError
 		if errors.As(err, &unsupported) && !isUsed(def.Name, rels) {
 			continue
 		}
@@ -330,7 +340,7 @@ func newCaveatEnv(defs []*core.CaveatDefinition, rels []tuple.Relationship) (*ca
 				continue
 			}
 			if existing, ok := openTypes[name]; ok && existing.String() != pt.String() {
-				return nil, ErrUnsupported{fmt.Sprintf("parameter %q has types %s and %s", name, existing, pt)}
+				return nil, UnsupportedError{fmt.Sprintf("parameter %q has types %s and %s", name, existing, pt)}
 			}
 			openTypes[name] = pt
 		}
@@ -352,7 +362,7 @@ func newCaveatEnv(defs []*core.CaveatDefinition, rels []tuple.Relationship) (*ca
 		domains = append(domains, domain)
 		count *= len(domain)
 		if count > maxWorlds {
-			return nil, ErrUnsupported{fmt.Sprintf("more than %d worlds", maxWorlds)}
+			return nil, UnsupportedError{fmt.Sprintf("more than %d worlds", maxWorlds)}
 		}
 	}
 
@@ -399,6 +409,8 @@ func (env *caveatEnv) literals(rels []tuple.Relationship) (map[string][]any, err
 		}
 	}
 
+	// uint parameters are declared as CEL ints, so a uint literal is compared as an int.
+	var literalErr error
 	for _, cav := range env.caveats {
 		ast.PreOrderVisit(cav.ast.NativeRep().Expr(), ast.NewExprVisitor(func(e ast.Expr) {
 			if e.Kind() != ast.LiteralKind {
@@ -406,11 +418,19 @@ func (env *caveatEnv) literals(rels []tuple.Relationship) (map[string][]any, err
 			}
 			switch v := e.AsLiteral().Value().(type) {
 			case uint64:
-				addValue(int64(v))
+				n, err := safecast.Convert[int64](v)
+				if err != nil {
+					literalErr = UnsupportedError{fmt.Sprintf("uint literal %d, which does not fit in an int", v)}
+					return
+				}
+				addValue(n)
 			default:
 				addValue(v)
 			}
 		}))
+	}
+	if literalErr != nil {
+		return nil, literalErr
 	}
 
 	for _, rel := range rels {
@@ -488,7 +508,7 @@ func domainFor(pt paramType, literals map[string][]any) ([]any, error) {
 		return toAny(slices.Sorted(maps.Keys(values))), nil
 
 	default:
-		return nil, ErrUnsupported{"open parameters of type " + pt.String()}
+		return nil, UnsupportedError{"open parameters of type " + pt.String()}
 	}
 }
 

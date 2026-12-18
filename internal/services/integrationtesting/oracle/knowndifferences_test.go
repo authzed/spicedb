@@ -19,14 +19,34 @@ type knownDifference struct {
 	reason string
 }
 
+// allArrowFailedCaveat is the difference in how .all() treats a left-hand relationship
+// whose caveat fails. The oracle drops the relationship, as it does everywhere, and answers
+// from the others. SpiceDB keeps it and ANDs its caveat into the result, so a failed caveat
+// on any left-hand relationship fails the whole .all(). For example, with
+//
+//	permission read = owner.all(read)
+//	document:a#owner@group:a[equals]
+//	document:a#owner@group:b[equals:{"required":""}]
+//
+// in a world where actual is not "", the oracle answers from group:a alone, while SpiceDB
+// still counts group:b, whose caveat fails.
+const allArrowFailedCaveat = "the oracle drops a left-hand relationship of .all() whose " +
+	"caveat fails, while SpiceDB keeps it and ANDs its caveat into the result"
+
 var knownDifferences = []knownDifference{
 	{
 		file:         "caveatedintersectionarrow.yaml",
 		relationship: "resource:negativeteam#view_by_all@user:tom",
-		reason: "the oracle drops a left-hand relationship of .all() whose caveat fails, " +
-			"while SpiceDB keeps it and ANDs its caveat into the result, so a failed " +
-			"caveat on any left-hand relationship fails the whole .all()",
+		reason:       allArrowFailedCaveat,
 	},
+}
+
+// knownGeneratedDifferences are the validation files whose schemas let generated data reach
+// a known difference, keyed by file name. TestGeneratedDataAgreesWithOracle skips them,
+// because generated data cannot be matched against a fixed relationship.
+var knownGeneratedDifferences = map[string]string{
+	"caveatedintersectionarrow.yaml":               allArrowFailedCaveat,
+	"multibranchcaveatwithintersectionarrows.yaml": allArrowFailedCaveat,
 }
 
 // skipKnownDifference reports whether the answer for the resource and subject is a known

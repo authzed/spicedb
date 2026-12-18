@@ -255,15 +255,15 @@ func BuildProgram(populated *validationfile.PopulatedValidationFile, now time.Ti
 	return &Program{Text: program.String(), Worlds: env.worlds, Objects: objects}, nil
 }
 
-// ErrNoUniqueModel is returned when a world has no answer, or more than one: the data is
+// NoUniqueModelError is returned when a world has no answer, or more than one: the data is
 // paradoxical or ambiguous under the schema.
-type ErrNoUniqueModel struct {
+type NoUniqueModelError struct {
 	Models  int
 	Program string // the answer set program given to clingo
 	Output  []byte // clingo's output, in its JSON format
 }
 
-func (e ErrNoUniqueModel) Error() string {
+func (e NoUniqueModelError) Error() string {
 	return fmt.Sprintf("expected exactly one stable model, found %d", e.Models)
 }
 
@@ -276,7 +276,8 @@ type membership struct {
 // solve runs clingo and returns the single model, along with clingo's raw output.
 func (c Clingo) solve(ctx context.Context, program string) ([]membership, []byte, error) {
 	// Ask for two models: finding a second one is enough to know the answer is ambiguous.
-	cmd := exec.CommandContext(ctx, c[0], append(c[1:], "--models=2", "--outf=2", "--warn=none")...)
+	// The command is clingo, as configured by whoever runs the tests (see ClingoFromEnv).
+	cmd := exec.CommandContext(ctx, c[0], append(c[1:], "--models=2", "--outf=2", "--warn=none")...) //nolint:gosec // G204: running clingo is the point
 	cmd.Stdin = strings.NewReader(program)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -301,7 +302,7 @@ func (c Clingo) solve(ctx context.Context, program string) ([]membership, []byte
 		}
 	}
 	if len(witnesses) != 1 {
-		return nil, nil, ErrNoUniqueModel{Models: len(witnesses), Program: program, Output: stdout.Bytes()}
+		return nil, nil, NoUniqueModelError{Models: len(witnesses), Program: program, Output: stdout.Bytes()}
 	}
 
 	model := make([]membership, 0, len(witnesses[0]))

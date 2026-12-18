@@ -334,7 +334,7 @@ example_document_view_unbanned_exclusion_11(World,Resource,Subject) :-
 
 An exclusion is the first operand and `not` each of the others. `not` is *negation as failure*: `not p(...)` holds when `p(...)` can't be derived. This is the only operator, apart from `.all()`, that uses negation, and negation is the reason `clingo` is used instead of plain Datalog.
 
-A rule using `not` has a clear meaning as long as the thing it negates doesn't depend on the rule's own result. If it does (for example, a recursive arrow through an exclusion), the program can have no stable model or several. In that case the data is paradoxical or ambiguous, and `Compute` reports `ErrNoUniqueModel` instead of picking an answer.
+A rule using `not` has a clear meaning as long as the thing it negates doesn't depend on the rule's own result. If it does (for example, a recursive arrow through an exclusion), the program can have no stable model or several. In that case the data is paradoxical or ambiguous, and `Compute` reports `NoUniqueModelError` instead of picking an answer.
 
 #### Arrows (`->` and `.any()`)
 

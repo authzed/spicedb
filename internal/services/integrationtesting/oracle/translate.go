@@ -244,7 +244,8 @@ func translateFacts(objects, concrete []tuple.ObjectAndRelation) string {
 // translateWorld returns the facts for a single world: the relationships live in it.
 func translateWorld(world int, live []tuple.Relationship) string {
 	w := quote(strconv.Itoa(world))
-	lines := []string{fmt.Sprintf("world(%s).", w)}
+	lines := make([]string, 0, 1+len(live))
+	lines = append(lines, fmt.Sprintf("world(%s).", w))
 	for _, rel := range live {
 		var subject string
 		if rel.Subject.ObjectID == tuple.PublicWildcard {

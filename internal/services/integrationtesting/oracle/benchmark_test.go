@@ -48,10 +48,10 @@ func BenchmarkExpectedAnswers(b *testing.B) {
 			// Skip files the oracle cannot answer, so both sides cover the same files.
 			now := time.Now()
 			_, err = oracle.Compute(ctx, clingo, populated, now)
-			if _, ok := errors.AsType[oracle.ErrUnsupported](err); ok {
+			if _, ok := errors.AsType[oracle.UnsupportedError](err); ok {
 				b.Skip(err)
 			}
-			if _, ok := errors.AsType[oracle.ErrNoUniqueModel](err); ok {
+			if _, ok := errors.AsType[oracle.NoUniqueModelError](err); ok {
 				b.Skip(err)
 			}
 			require.NoError(b, err)

@@ -85,12 +85,12 @@ func TestRecursionThroughExclusion(t *testing.T) {
 
 			result, err := oracle.Compute(ctx, clingo, populated, time.Now(), oracle.WithLogger(t))
 			if tc.view == nil {
-				var noUnique oracle.ErrNoUniqueModel
+				var noUnique oracle.NoUniqueModelError
 				require.ErrorAs(t, err, &noUnique)
 				require.Equal(t, tc.models, noUnique.Models)
 				return
 			}
-			require.NotErrorAs(t, err, new(oracle.ErrNoUniqueModel))
+			require.NotErrorAs(t, err, new(oracle.NoUniqueModelError))
 			require.NoError(t, err)
 
 			tom := tuple.ONR("user", "tom", tuple.Ellipsis)

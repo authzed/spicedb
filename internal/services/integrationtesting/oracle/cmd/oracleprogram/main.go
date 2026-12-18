@@ -61,7 +61,7 @@ func main() {
 	failed := false
 	for _, in := range inputs {
 		err := write(*out, in, clingo)
-		if _, ok := errors.AsType[oracle.ErrUnsupported](err); ok {
+		if _, ok := errors.AsType[oracle.UnsupportedError](err); ok {
 			fmt.Fprintf(os.Stderr, "%s: skipped: %v\n", in.name, err)
 		} else if err != nil {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", in.name, err)
@@ -119,14 +119,14 @@ func write(dir string, in input, clingo oracle.Clingo) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(base+".lp", []byte(program.Text), 0o644); err != nil {
+	if err := os.WriteFile(base+".lp", []byte(program.Text), 0o600); err != nil {
 		return err
 	}
 	worlds, err := json.MarshalIndent(program.Worlds, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(base+".worlds.json", append(worlds, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(base+".worlds.json", append(worlds, '\n'), 0o600); err != nil {
 		return err
 	}
 	fmt.Printf("%s.lp: %d objects, %d worlds\n", base, len(program.Objects), len(program.Worlds))
@@ -136,7 +136,7 @@ func write(dir string, in input, clingo oracle.Clingo) error {
 	}
 	var output []byte
 	result, err := oracle.Compute(ctx, clingo, populated, now)
-	noUnique, isNoUnique := errors.AsType[oracle.ErrNoUniqueModel](err)
+	noUnique, isNoUnique := errors.AsType[oracle.NoUniqueModelError](err)
 	switch {
 	case isNoUnique:
 		output = noUnique.Output
@@ -146,7 +146,7 @@ func write(dir string, in input, clingo oracle.Clingo) error {
 	default:
 		output = result.Output
 	}
-	return os.WriteFile(base+".output.json", output, 0o644)
+	return os.WriteFile(base+".output.json", output, 0o600)
 }
 
 // populate loads the validation file into an in-memory datastore, as the tests do.

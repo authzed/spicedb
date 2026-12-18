@@ -85,7 +85,7 @@ func compareWithLookups(t *testing.T, clingo oracle.Clingo, fileName string, con
 	require.NoError(t, err)
 
 	result, err := oracle.Compute(ctx, clingo, populated, time.Now(), oracle.WithLogger(t))
-	if _, ok := errors.AsType[oracle.ErrUnsupported](err); ok {
+	if _, ok := errors.AsType[oracle.UnsupportedError](err); ok {
 		t.Skip(err.Error())
 	}
 	require.NoError(t, err)

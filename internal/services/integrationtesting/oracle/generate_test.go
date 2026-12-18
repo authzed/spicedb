@@ -50,6 +50,10 @@ func TestGeneratedDataAgreesWithOracle(t *testing.T) {
 
 	for _, fileName := range fileNames {
 		t.Run(fileName, func(t *testing.T) {
+			if reason, ok := knownGeneratedDifferences[fileName]; ok {
+				t.Skip("known difference: " + reason)
+			}
+
 			contents, err := testconfigs.FS.ReadFile(fileName)
 			require.NoError(t, err)
 
@@ -69,10 +73,10 @@ func TestGeneratedDataAgreesWithOracle(t *testing.T) {
 				// Logging to rt rather than t keeps only the output of the final, shrunk case.
 				result, err := oracle.Compute(ctx, clingo, populated.PopulatedValidationFile, time.Now(), oracle.WithLogger(rt))
 				switch {
-				case errors.As(err, new(oracle.ErrNoUniqueModel)):
+				case errors.As(err, new(oracle.NoUniqueModelError)):
 					paradoxes++
 					return
-				case errors.As(err, new(oracle.ErrUnsupported)):
+				case errors.As(err, new(oracle.UnsupportedError)):
 					unsupported++
 					return
 				case err != nil:

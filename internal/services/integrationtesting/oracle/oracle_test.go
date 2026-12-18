@@ -64,11 +64,11 @@ func compareWithCheck(t *testing.T, clingo oracle.Clingo, fileName string, conte
 	require.NoError(t, err)
 
 	result, err := oracle.Compute(ctx, clingo, populated, time.Now(), oracle.WithLogger(t))
-	var unsupported oracle.ErrUnsupported
+	var unsupported oracle.UnsupportedError
 	if errors.As(err, &unsupported) {
 		t.Skip(unsupported.Error())
 	}
-	var noUnique oracle.ErrNoUniqueModel
+	var noUnique oracle.NoUniqueModelError
 	if errors.As(err, &noUnique) {
 		dir := saveArtifacts(t, map[string][]byte{"program.lp": []byte(noUnique.Program), "output.json": noUnique.Output})
 		t.Fatalf("%v; program and output saved to %s", err, dir)
