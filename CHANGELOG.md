@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 ### Added
 - Postgres: `--datastore-experimental-stable-head-revision` derives the revision used by `fully_consistent` requests from SpiceDB's own transaction table instead of `pg_current_snapshot()`. The Postgres snapshot advances with every transaction on the instance, including those of other databases sharing it, so on a shared instance each `fully_consistent` request got a new revision and missed the dispatch and schema caches. With the flag, the revision only advances when SpiceDB commits. Off by default. (https://github.com/authzed/spicedb/issues/3484)
+
 ### Fixed
 - Permissions using `self` now respect the requested subject type and relation in lookups. Schema diffs and subject type discovery also handle `self` correctly.
 - LookupResources no longer considers wildcard relationships when looking up a subject set of the same type.
