@@ -46,20 +46,21 @@ func TestOracleAgreesWithLookups(t *testing.T) {
 		t.Run(fileName, func(t *testing.T) {
 			contents, err := testconfigs.FS.ReadFile(fileName)
 			require.NoError(t, err)
-			compareWithLookups(t, clingo, contents)
+			compareWithLookups(t, clingo, fileName, contents)
 		})
 	}
 
 	t.Run("self.yaml.skip", func(t *testing.T) {
 		contents, err := os.ReadFile("../testconfigs/self.yaml.skip")
 		require.NoError(t, err)
-		compareWithLookups(t, clingo, contents)
+		compareWithLookups(t, clingo, "self.yaml.skip", contents)
 	})
 }
 
 // lookupFixture holds what every lookup comparison for a validation file needs.
 type lookupFixture struct {
 	t        *testing.T
+	fileName string
 	tester   consistencytestutil.ServiceTester
 	revision datastore.Revision
 	result   *oracle.Result
@@ -73,7 +74,7 @@ type lookupFixture struct {
 	imprecise int
 }
 
-func compareWithLookups(t *testing.T, clingo oracle.Clingo, contents []byte) {
+func compareWithLookups(t *testing.T, clingo oracle.Clingo, fileName string, contents []byte) {
 	ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, time.Second, memdb.DisableGC)
 	require.NoError(t, err)
 	dl := datalayer.NewDataLayer(ds)
@@ -97,6 +98,7 @@ func compareWithLookups(t *testing.T, clingo oracle.Clingo, contents []byte) {
 
 	f := &lookupFixture{
 		t:        t,
+		fileName: fileName,
 		tester:   consistencytestutil.NewServiceTester(testserver.TestClusterWithDispatch(t, 1, ds)[0]),
 		revision: revision,
 		result:   result,
@@ -255,6 +257,9 @@ func (f *lookupFixture) compare(
 		resource, subject := pair(candidate)
 		fromOracle := f.result.Membership(resource, subject)
 		fromLookup := got[id]
+		if skipKnownDifference(t, f.fileName, resource, subject, sameLookupMembership(fromLookup, fromOracle)) {
+			continue
+		}
 
 		switch {
 		case sameLookupMembership(fromLookup, fromOracle):

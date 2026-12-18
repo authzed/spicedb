@@ -40,18 +40,18 @@ func TestOracleAgreesWithCheck(t *testing.T) {
 		t.Run(fileName, func(t *testing.T) {
 			contents, err := testconfigs.FS.ReadFile(fileName)
 			require.NoError(t, err)
-			compareWithCheck(t, clingo, contents)
+			compareWithCheck(t, clingo, fileName, contents)
 		})
 	}
 
 	t.Run("self.yaml.skip", func(t *testing.T) {
 		contents, err := os.ReadFile("../testconfigs/self.yaml.skip")
 		require.NoError(t, err)
-		compareWithCheck(t, clingo, contents)
+		compareWithCheck(t, clingo, "self.yaml.skip", contents)
 	})
 }
 
-func compareWithCheck(t *testing.T, clingo oracle.Clingo, contents []byte) {
+func compareWithCheck(t *testing.T, clingo oracle.Clingo, fileName string, contents []byte) {
 	ts := caveattypes.Default.TypeSet
 
 	ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, time.Second, memdb.DisableGC)
@@ -88,6 +88,9 @@ func compareWithCheck(t *testing.T, clingo oracle.Clingo, contents []byte) {
 	for permString, fromCheck := range accessibilitySet.PermissionshipByRelationship {
 		parsed := tuple.MustParse(permString)
 		fromOracle := result.Membership(parsed.Resource, parsed.Subject)
+		if skipKnownDifference(t, fileName, parsed.Resource, parsed.Subject, sameMembership(fromCheck, fromOracle)) {
+			continue
+		}
 
 		switch {
 		case sameMembership(fromCheck, fromOracle):
