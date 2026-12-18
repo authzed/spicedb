@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/authzed/spicedb/pkg/genutil/mapz"
 	core "github.com/authzed/spicedb/pkg/proto/core/v1"
 	"github.com/authzed/spicedb/pkg/tuple"
 )
@@ -61,11 +62,15 @@ type translator struct {
 
 	// prefix names the helper predicates of the relation being translated.
 	prefix string
+
+	// selfTypes are the definitions that use self, and so grant their own objects.
+	selfTypes *mapz.Set[string]
 }
 
-// translateSchema returns the rules for the given namespace definitions.
-func translateSchema(defs []*core.NamespaceDefinition) (string, error) {
-	tr := &translator{}
+// translateSchema returns the rules for the given namespace definitions, and the names of
+// the definitions that use self.
+func translateSchema(defs []*core.NamespaceDefinition) (string, []string, error) {
+	tr := &translator{selfTypes: mapz.NewSet[string]()}
 	for _, def := range defs {
 		for _, rel := range def.Relation {
 			if rel.UsersetRewrite != nil {
@@ -80,13 +85,15 @@ func translateSchema(defs []*core.NamespaceDefinition) (string, error) {
 			tr.prefix = identifier(def.Name) + "_" + identifier(rel.Name)
 			pred, err := tr.rewrite(def.Name, rel.UsersetRewrite)
 			if err != nil {
-				return "", fmt.Errorf("%s#%s: %w", def.Name, rel.Name, err)
+				return "", nil, fmt.Errorf("%s#%s: %w", def.Name, rel.Name, err)
 			}
 			fmt.Fprintf(&tr.sb, "member(World,object(%s,ID),%s,Subject) :- %s(World,object(%s,ID),Subject).\n",
 				quote(def.Name), quote(rel.Name), pred, quote(def.Name))
 		}
 	}
-	return rules + tr.sb.String(), nil
+	selfTypes := tr.selfTypes.AsSlice()
+	slices.Sort(selfTypes)
+	return rules + tr.sb.String(), selfTypes, nil
 }
 
 // fresh returns a new helper predicate for an operation of the relation being translated.
@@ -211,6 +218,7 @@ func (tr *translator) child(typ string, child *core.SetOperation_Child) (string,
 		return tr.fresh("nil"), nil
 
 	case *core.SetOperation_Child_XSelf:
+		tr.selfTypes.Add(typ)
 		pred := tr.fresh("self")
 		fmt.Fprintf(&tr.sb, "%s(World,Resource,subject(Resource,\"...\")) :- world(World), queried(Resource), %s.\n",
 			pred, onType)

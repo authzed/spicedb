@@ -121,11 +121,15 @@ func compareWithLookups(t *testing.T, clingo oracle.Clingo, fileName string, con
 		}
 	}
 
-	// A fresh subject appears in no relationship, so only a wildcard can grant it: look up
-	// what it can access, and expand wildcard results to it, as the oracle does.
+	// The oracle also names subjects written in no relationship, which only a wildcard or
+	// self can grant: look up what they can access too. Wildcard results expand to the fresh
+	// subjects, as the oracle's wildcards do.
+	for _, subject := range result.Subjects {
+		subjects.Add(subject)
+		subjectTypes.Add(subject.RelationReference())
+	}
 	for _, fresh := range result.FreshSubjects {
 		f.addConcrete(fresh)
-		subjects.Add(fresh)
 	}
 
 	for _, def := range populated.NamespaceDefinitions {

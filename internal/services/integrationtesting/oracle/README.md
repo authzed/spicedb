@@ -437,6 +437,8 @@ example_document_myself_self_21(World,Resource,subject(Resource,"...")) :-
 
 `self` grants the resource itself, as a plain subject: `document:firstdoc#myself@document:firstdoc` is true. Nothing in the body mentions a subject, so `world(World)` and `queried(Resource)` are there to give the rule's variables a finite set of values to range over.
 
+Because `self` grants an object to itself, it can grant a subject that appears in no relationship as a subject. So for each definition that uses `self`, the oracle adds every one of its objects to the subjects that the check and lookup comparisons use (`Result.Subjects`), alongside the subjects written in relationships and the fresh subjects of wildcards.
+
 #### Nested expressions
 
 SpiceDB Schema:

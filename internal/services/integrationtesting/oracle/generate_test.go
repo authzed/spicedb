@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -46,6 +47,9 @@ func TestGeneratedDataAgreesWithOracle(t *testing.T) {
 
 	fileNames, err := testconfigs.List()
 	require.NoError(t, err)
+	// The consistency suite skips self.yaml.skip, but the oracle can answer for it, and it is
+	// the only file whose schema uses self.
+	fileNames = append(fileNames, "self.yaml.skip")
 
 	for _, fileName := range fileNames {
 		t.Run(fileName, func(t *testing.T) {
@@ -53,7 +57,15 @@ func TestGeneratedDataAgreesWithOracle(t *testing.T) {
 				t.Skip("known difference: " + reason)
 			}
 
-			contents, err := testconfigs.FS.ReadFile(fileName)
+			var (
+				contents []byte
+				err      error
+			)
+			if fileName == "self.yaml.skip" {
+				contents, err = os.ReadFile("../testconfigs/self.yaml.skip")
+			} else {
+				contents, err = testconfigs.FS.ReadFile(fileName)
+			}
 			require.NoError(t, err)
 
 			fixture, _ := populate(t, contents)
@@ -280,9 +292,8 @@ func renderFile(schema string, rels []tuple.Relationship) string {
 	return string(out)
 }
 
-// compareCheck runs check for every resource and subject, and returns every disagreement
-// with the oracle. The subjects are the ones written in relationships, and the oracle's
-// fresh subjects, which only wildcards grant.
+// compareCheck runs check for every resource and every subject the oracle names, and
+// returns every disagreement with the oracle.
 func compareCheck(
 	ctx context.Context,
 	dispatcher dispatch.Check,
@@ -290,16 +301,7 @@ func compareCheck(
 	populated *validationfile.PopulatedValidationFile,
 	result *oracle.Result,
 ) (problems []string, depthErrors int) {
-	subjects := map[string]tuple.ObjectAndRelation{}
-	for _, rel := range populated.Relationships {
-		if rel.Subject.ObjectID != tuple.PublicWildcard {
-			subjects[tuple.StringONR(rel.Subject)] = rel.Subject
-		}
-	}
-	for _, fresh := range result.FreshSubjects {
-		subjects[tuple.StringONR(fresh)] = fresh
-	}
-	return compareCheckFor(ctx, dispatcher, revision, populated, result, slices.Collect(maps.Values(subjects)))
+	return compareCheckFor(ctx, dispatcher, revision, populated, result, result.Subjects)
 }
 
 // compareCheckFor runs check for every resource and each of the subjects, and returns every

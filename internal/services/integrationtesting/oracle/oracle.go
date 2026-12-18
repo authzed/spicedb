@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
@@ -46,6 +47,11 @@ type Result struct {
 	// FreshSubjects are the subjects that appear in no relationship: one for each type that
 	// a wildcard is written for, with the ID FreshObjectID. Only a wildcard can grant them.
 	FreshSubjects []tuple.ObjectAndRelation
+
+	// Subjects are the subjects whose answers should be compared: those written in
+	// relationships, the fresh subjects, and every object of each type that uses self, which
+	// can be granted itself without appearing in any relationship as a subject.
+	Subjects []tuple.ObjectAndRelation
 
 	// Program is the answer set program given to clingo.
 	Program string
@@ -163,6 +169,7 @@ func Compute(ctx context.Context, clingo Clingo, populated *validationfile.Popul
 		Worlds:        program.Worlds,
 		Objects:       program.Objects,
 		FreshSubjects: program.FreshSubjects,
+		Subjects:      program.Subjects,
 		Program:       program.Text,
 		Output:        output,
 		holdsIn:       map[string]*mapz.Set[int]{},
@@ -191,8 +198,9 @@ type Program struct {
 	// Objects are the resources the answers cover: every definition, for every object ID.
 	Objects []tuple.ObjectAndRelation
 
-	// FreshSubjects are as in Result.
+	// FreshSubjects and Subjects are as in Result.
 	FreshSubjects []tuple.ObjectAndRelation
+	Subjects      []tuple.ObjectAndRelation
 }
 
 // FreshObjectID is the ID of the fresh subjects: objects that appear in no relationship, and
@@ -203,7 +211,7 @@ const FreshObjectID = "oracle_fresh_subject"
 // BuildProgram translates the validation file into an answer set program, as of the given
 // time, without solving it. Compute solves the same program.
 func BuildProgram(populated *validationfile.PopulatedValidationFile, now time.Time) (*Program, error) {
-	schemaRules, err := translateSchema(populated.NamespaceDefinitions)
+	schemaRules, selfTypes, err := translateSchema(populated.NamespaceDefinitions)
 	if err != nil {
 		return nil, err
 	}
@@ -247,6 +255,7 @@ func BuildProgram(populated *validationfile.PopulatedValidationFile, now time.Ti
 		objects = append(objects, fresh)
 		concrete.Add(fresh)
 	}
+	subjects := subjectsToCompare(populated.Relationships, freshSubjects, selfTypes, objects)
 
 	// The section comments are for readers of the program; clingo ignores them.
 	var program strings.Builder
@@ -284,7 +293,46 @@ func BuildProgram(populated *validationfile.PopulatedValidationFile, now time.Ti
 		program.WriteString(translateWorld(index, live))
 	}
 
-	return &Program{Text: program.String(), Worlds: env.worlds, Objects: objects, FreshSubjects: freshSubjects}, nil
+	return &Program{
+		Text:          program.String(),
+		Worlds:        env.worlds,
+		Objects:       objects,
+		FreshSubjects: freshSubjects,
+		Subjects:      subjects,
+	}, nil
+}
+
+// subjectsToCompare returns the subjects whose answers should be compared, in a stable order:
+// the subjects written in relationships, the fresh subjects, and each object of a type that
+// uses self. Comparing only the subjects written in relationships would miss what wildcards
+// and self grant to objects that appear in none as a subject.
+func subjectsToCompare(
+	rels []tuple.Relationship,
+	fresh []tuple.ObjectAndRelation,
+	selfTypes []string,
+	objects []tuple.ObjectAndRelation,
+) []tuple.ObjectAndRelation {
+	subjects := map[string]tuple.ObjectAndRelation{}
+	add := func(onr tuple.ObjectAndRelation) { subjects[tuple.StringONR(onr)] = onr }
+	for _, rel := range rels {
+		if rel.Subject.ObjectID != tuple.PublicWildcard {
+			add(rel.Subject)
+		}
+	}
+	for _, f := range fresh {
+		add(f)
+	}
+	for _, object := range objects {
+		if slices.Contains(selfTypes, object.ObjectType) {
+			add(tuple.ONR(object.ObjectType, object.ObjectID, tuple.Ellipsis))
+		}
+	}
+
+	out := make([]tuple.ObjectAndRelation, 0, len(subjects))
+	for _, key := range slices.Sorted(maps.Keys(subjects)) {
+		out = append(out, subjects[key])
+	}
+	return out
 }
 
 // NoUniqueModelError is returned when a world has no answer, or more than one: the data is

@@ -118,14 +118,24 @@ func compareWithCheck(t *testing.T, clingo oracle.Clingo, fileName string, conte
 	}
 	t.Logf("%d agreed, %d imprecise, %d worlds", agreed, imprecise, len(result.Worlds))
 
-	// The accessibility set only checks the subjects written in relationships. A fresh
-	// subject appears in none, so only a wildcard can grant it: compare it separately.
-	problems, depthErrors := compareCheckFor(ctx, dispatcher, revision, populated, result, result.FreshSubjects)
+	// The accessibility set only checks the subjects written in relationships. The oracle
+	// also names subjects that only a wildcard or self can grant: compare them separately.
+	written := map[string]bool{}
+	for _, rel := range populated.Relationships {
+		written[tuple.StringONR(rel.Subject)] = true
+	}
+	var extra []tuple.ObjectAndRelation
+	for _, subject := range result.Subjects {
+		if !written[tuple.StringONR(subject)] {
+			extra = append(extra, subject)
+		}
+	}
+	problems, depthErrors := compareCheckFor(ctx, dispatcher, revision, populated, result, extra)
 	for _, problem := range problems {
 		t.Error(problem)
 	}
-	if len(result.FreshSubjects) > 0 {
-		t.Logf("compared fresh subjects %v; check exceeded its depth on %d", result.FreshSubjects, depthErrors)
+	if len(extra) > 0 {
+		t.Logf("compared subjects written in no relationship %v; check exceeded its depth on %d", extra, depthErrors)
 	}
 }
 
