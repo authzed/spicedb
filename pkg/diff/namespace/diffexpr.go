@@ -274,14 +274,7 @@ func compareChildren(existing *core.SetOperation_Child, updated *core.SetOperati
 			change:   OperationUnchanged,
 		}, nil
 
-	case "_this":
-		return &OperationDiff{
-			existing: existing,
-			updated:  updated,
-			change:   OperationUnchanged,
-		}, nil
-
-	case "nil":
+	case "_this", "nil", "self":
 		return &OperationDiff{
 			existing: existing,
 			updated:  updated,
@@ -376,6 +369,9 @@ func typeOfSetOperationChild(child *core.SetOperation_Child) (string, error) {
 		default:
 			return "", spiceerrors.MustBugf("unknown function type %v", t.FunctionedTupleToUserset.Function)
 		}
+
+	case *core.SetOperation_Child_XSelf:
+		return "self", nil
 
 	case *core.SetOperation_Child_XNil:
 		return "nil", nil

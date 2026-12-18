@@ -742,6 +742,23 @@ func TestLookupResources2OverSchemaWithCursors(t *testing.T) {
 			nil,
 		},
 		{
+			"self in union with a direct relation",
+			`use self
+
+			definition user {
+				relation related: user
+				permission me_or_related = related + self
+			}`,
+			[]tuple.Relationship{
+				tuple.MustParse("user:bob#related@user:alice"),
+			},
+			RR("user", "me_or_related"),
+			ONR("user", "alice", "..."),
+			nil,
+			[]string{"alice", "bob"},
+			nil,
+		},
+		{
 			"self in intersection reached through an arrow",
 			`use self
 

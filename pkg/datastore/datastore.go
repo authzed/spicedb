@@ -1010,6 +1010,32 @@ type CreatedRelationshipsReader interface {
 	RelationshipsCreatedAfter(revision Revision) (RelationshipQuerier, error)
 }
 
+// RevisionQuantizationProvider is implemented by datastores whose OptimizedRevision
+// rounds the current time down to a multiple of the quantization interval. The revisions
+// it can return are then known in advance, so callers can tell which one covers a given
+// revision without asking the datastore. Datastores that pick an existing transaction
+// instead (Postgres, MySQL) don't implement it. Use UnwrapAs to find it beneath proxies.
+type RevisionQuantizationProvider interface {
+	// RevisionQuantization returns nil if quantization is disabled.
+	RevisionQuantization() RevisionQuantization
+}
+
+// RevisionQuantization numbers the revisions OptimizedRevision can return.
+// The follower-read delay changes which one is current, never where they are.
+// The exception is a result with ValidFor 0, which can fall between boundaries:
+// memdb, for example, returns its head revision until its first write is older
+// than a boundary. Treat such a revision like any other.
+type RevisionQuantization interface {
+	// Boundary returns the k-th revision OptimizedRevision can return.
+	Boundary(k int64) Revision
+
+	// Window returns the k of the first boundary at or after rev:
+	// Boundary(k-1) < rev <= Boundary(k). ok is false if rev is not a
+	// revision of this datastore, such as NoRevision, or if either boundary
+	// is beyond the range of timestamps a revision can hold.
+	Window(rev Revision) (k int64, ok bool)
+}
+
 // UnwrapAs recursively attempts to unwrap the datastore into the specified type
 // In none of the layers of the datastore implement the specified type, nil is returned.
 func UnwrapAs[T any](datastore Datastore) T {

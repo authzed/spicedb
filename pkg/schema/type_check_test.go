@@ -17,6 +17,26 @@ func TestTypecheckingJustTypes(t *testing.T) {
 	}
 	tcs := []testcase{
 		{
+			name: "self through an arrow",
+			schemaText: `
+			use self
+
+			definition user {
+				permission identity = self
+			}
+
+			definition document {
+				relation owner: user
+				permission edit = owner->identity
+			}
+			`,
+			expected: map[string][]string{
+				"user#identity":  {"user"},
+				"document#owner": {"user"},
+				"document#edit":  {"user"},
+			},
+		},
+		{
 			name: "basic arrow",
 			schemaText: `
 			definition user {}

@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 - Postgres: `--datastore-experimental-stable-head-revision` derives the revision used by `fully_consistent` requests from SpiceDB's own transaction table instead of `pg_current_snapshot()`. The Postgres snapshot advances with every transaction on the instance, including those of other databases sharing it, so on a shared instance each `fully_consistent` request got a new revision and missed the dispatch and schema caches. With the flag, the revision only advances when SpiceDB commits. Off by default. (https://github.com/authzed/spicedb/issues/3484)
 ### Fixed
+- Permissions using `self` now respect the requested subject type and relation in lookups. Schema diffs and subject type discovery also handle `self` correctly.
+- LookupResources no longer considers wildcard relationships when looking up a subject set of the same type.
 - LookupResources no longer fails with `cannot call HintForEntrypoint for kind SELF_ENTRYPOINT` when `self` appears under an intersection or exclusion, for example `self & settings->can` reached through an arrow, or `self - blocked`. CheckPermission was not affected. (https://github.com/authzed/spicedb/issues/3581)
 - API: a ZedToken from another datastore instance whose revision uses a different format, for example a CockroachDB token sent to a SpiceDB on Postgres, now follows `--mismatch-zed-token-behavior` instead of always failing with `InvalidArgument`. The token's datastore ID is now checked before its revision is parsed. Tokens from this datastore with a revision it cannot parse still fail, and Watch and `at_exact_snapshot` still reject tokens from another datastore. (https://github.com/authzed/spicedb/pull/3590)
 

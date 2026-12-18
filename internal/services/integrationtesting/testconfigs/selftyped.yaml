@@ -1,0 +1,30 @@
+---
+schema: |
+  use self
+
+  definition user {}
+
+  definition team {
+    relation member: user
+    permission identity = self
+    permission audience = (self + member) - nil
+  }
+
+  definition document {
+    relation viewer: team#member
+  }
+relationships: |
+  team:eng#member@user:eng
+  document:plan#viewer@team:eng#member
+assertions:
+  assertTrue:
+    - "team:eng#identity@team:eng"
+    - "team:eng#audience@team:eng"
+    - "team:eng#audience@user:eng"
+    # The member branch matches the userset itself, while identity does not.
+    - "team:eng#audience@team:eng#member"
+    - "team:empty#identity@team:empty"
+  assertFalse:
+    - "team:eng#identity@user:eng"
+    - "team:eng#identity@team:eng#member"
+    - "team:empty#identity@team:eng"
