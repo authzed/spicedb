@@ -26,7 +26,7 @@ type ConsistencyClusterAndData struct {
 
 // CreateDispatcherForTesting creates a dispatcher for consistency testing, with or without
 // caching enabled.
-func CreateDispatcherForTesting(t *testing.T, withCaching bool) dispatch.Dispatcher {
+func CreateDispatcherForTesting(t testing.TB, withCaching bool) dispatch.Dispatcher {
 	require := require.New(t)
 	params, err := graph.NewDefaultDispatcherParametersForTesting()
 	require.NoError(err)

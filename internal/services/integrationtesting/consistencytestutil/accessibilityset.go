@@ -82,7 +82,7 @@ type AccessibilitySet struct {
 // BuildAccessibilitySet builds and returns an accessibility set for the given consistency
 // cluster and data. Note that this function does *a lot* of checks, and should not be used
 // outside of testing.
-func BuildAccessibilitySet(t *testing.T, ctx context.Context, populated *validationfile.PopulatedValidationFile, ds datastore.Datastore) *AccessibilitySet {
+func BuildAccessibilitySet(t testing.TB, ctx context.Context, populated *validationfile.PopulatedValidationFile, ds datastore.Datastore) *AccessibilitySet {
 	// Compute all relationships and objects by namespace.
 	relsByResourceNamespace := mapz.NewMultiMap[string, tuple.Relationship]()
 	resourcesByNamespace := mapz.NewMultiMap[string, tuple.ObjectAndRelation]()
@@ -404,7 +404,7 @@ func (as *AccessibilitySet) LookupAccessibleSubjects(resource tuple.ObjectAndRel
 }
 
 func isAccessibleViaWildcardOnly(
-	t *testing.T,
+	t testing.TB,
 	ctx context.Context,
 	dispatcher dispatch.Dispatcher,
 	revision datastore.Revision,

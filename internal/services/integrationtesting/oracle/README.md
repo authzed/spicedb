@@ -67,9 +67,12 @@ member(World,Resource,Relation,subject(object(Type,ID),"...")) :-
 member(World,Resource,Relation,subject(Resource,Relation)) :-
     world(World), queried(Resource), Resource = object(Type,_), defined(Type,Relation).
 
-% Candidate subjects, used where a rule must quantify over subjects.
+% Candidate subjects, used where a rule must quantify over subjects: every subject that a
+% member/4 rule above can produce. Wildcards produce concrete objects, which are queried.
 candidate(World,subject(Object,"...")) :- world(World), queried(Object).
 candidate(World,Subject) :- relationship(World,_,_,Subject), Subject = subject(_,_).
+candidate(World,subject(Object,Relation)) :-
+    world(World), queried(Object), Object = object(Type,_), defined(Type,Relation).
 
 #show.
 #show answer(World,Type,ID,Relation,SubjectType,SubjectID,SubjectRelation) :
@@ -395,7 +398,7 @@ Datalog can't say "for all" directly, so the translation uses double negation: t
 
 Requiring at least one `parent` relationship matches SpiceDB, where `.all()` over zero left-hand objects is false, not vacuously true.
 
-`candidate(World,Subject)` is needed because of clingo's *safety* rule: every variable in a rule must be bound by a positive literal in the body. Here `Subject` otherwise appears only under `not`. `candidate` lists the subjects to check: every queried object as a plain subject, and every subject written in a relationship in that world. The other operators don't need it, because a positive literal in each of their bodies already binds `Subject`.
+`candidate(World,Subject)` is needed because of clingo's *safety* rule: every variable in a rule must be bound by a positive literal in the body. Here `Subject` otherwise appears only under `not`. `candidate` lists the subjects to check, which is every subject a `member` fact can have: every queried object as a plain subject, every subject written in a relationship in that world, and every userset of a queried object (because every userset contains itself). The other operators don't need it, because a positive literal in each of their bodies already binds `Subject`.
 
 #### `nil`
 
