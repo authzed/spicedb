@@ -17,6 +17,7 @@ import (
 	"github.com/authzed/spicedb/internal/datastore/memdb"
 	"github.com/authzed/spicedb/internal/datastore/postgres"
 	"github.com/authzed/spicedb/internal/datastore/postgres/migrations"
+	"github.com/authzed/spicedb/internal/spiffetls"
 	"github.com/authzed/spicedb/pkg/datastore"
 	"github.com/authzed/spicedb/pkg/migrate"
 )
@@ -172,7 +173,7 @@ func openBaselineBackend(ctx context.Context, cfg AuditConfig) (*baselineBackend
 	}()
 	u, _ := url.Parse(cfg.PostgresURI)
 	u.Path = "/" + name
-	driver, err := migrations.NewAlembicPostgresDriver(ctx, u.String(), nil, false)
+	driver, err := migrations.NewAlembicPostgresDriver(ctx, u.String(), nil, false, spiffetls.Options{})
 	if err != nil {
 		return nil, err
 	}
