@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
+### Added
+- API: `ReadSchema` now accepts a `consistency` block, as the other schema read APIs do, so the schema can be read at the revision of a ZedToken. A request without a `consistency` block still reads the latest schema. (https://github.com/authzed/spicedb/pull/3599)
+
 ### Fixed
 - Permissions using `self` now respect the requested subject type and relation in lookups. Schema diffs and subject type discovery also handle `self` correctly.
 - LookupResources no longer considers wildcard relationships when looking up a subject set of the same type.
