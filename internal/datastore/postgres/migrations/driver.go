@@ -11,6 +11,7 @@ import (
 
 	pgxcommon "github.com/authzed/spicedb/internal/datastore/postgres/common"
 	log "github.com/authzed/spicedb/internal/logging"
+	"github.com/authzed/spicedb/internal/spiffetls"
 	"github.com/authzed/spicedb/pkg/datastore"
 	"github.com/authzed/spicedb/pkg/migrate"
 )
@@ -25,10 +26,17 @@ var tracer = otel.Tracer("spicedb/internal/datastore/common")
 // It is compatible with the popular Python library, Alembic
 type AlembicPostgresDriver struct {
 	db *pgx.Conn
+
+	// spiffeSource is set when the driver opened its connection with a
+	// SPIFFE identity, and is closed with it.
+	spiffeSource *spiffetls.Source
 }
 
 // NewAlembicPostgresDriver creates a new driver with active connections to the database specified.
-func NewAlembicPostgresDriver(ctx context.Context, url string, credentialsProvider datastore.CredentialsProvider, includeQueryParametersInTraces bool) (*AlembicPostgresDriver, error) {
+//
+// When spiffeOptions are set, the connection authenticates with an X.509-SVID
+// from the SPIFFE Workload API; see pgxcommon.MaybeConfigureSPIFFE.
+func NewAlembicPostgresDriver(ctx context.Context, url string, credentialsProvider datastore.CredentialsProvider, includeQueryParametersInTraces bool, spiffeOptions spiffetls.Options) (*AlembicPostgresDriver, error) {
 	ctx, span := tracer.Start(ctx, "NewAlembicPostgresDriver")
 	defer span.End()
 
@@ -40,6 +48,11 @@ func NewAlembicPostgresDriver(ctx context.Context, url string, credentialsProvid
 	pgxcommon.ConfigureOTELTracer(connConfig, includeQueryParametersInTraces)
 	pgxcommon.ConfigureDefaultQueryExecMode(connConfig)
 
+	spiffeSource, err := pgxcommon.MaybeConfigureSPIFFE(ctx, connConfig, spiffeOptions)
+	if err != nil {
+		return nil, err
+	}
+
 	if credentialsProvider != nil {
 		log.Ctx(ctx).Debug().Str("name", credentialsProvider.Name()).Msg("using credentials provider")
 		connConfig.User, connConfig.Password, err = credentialsProvider.Get(ctx, fmt.Sprintf("%s:%d", connConfig.Host, connConfig.Port), connConfig.User)
@@ -50,10 +63,13 @@ func NewAlembicPostgresDriver(ctx context.Context, url string, credentialsProvid
 
 	db, err := pgx.ConnectConfig(ctx, connConfig)
 	if err != nil {
+		if spiffeSource != nil {
+			_ = spiffeSource.Close()
+		}
 		return nil, err
 	}
 
-	return &AlembicPostgresDriver{db}, nil
+	return &AlembicPostgresDriver{db: db, spiffeSource: spiffeSource}, nil
 }
 
 // Conn returns the underlying pgx.Conn instance for this driver
@@ -85,7 +101,11 @@ func (apd *AlembicPostgresDriver) Version(ctx context.Context) (string, error) {
 
 // Close disposes the driver.
 func (apd *AlembicPostgresDriver) Close(ctx context.Context) error {
-	return apd.db.Close(ctx)
+	err := apd.db.Close(ctx)
+	if apd.spiffeSource != nil {
+		err = errors.Join(err, apd.spiffeSource.Close())
+	}
+	return err
 }
 
 func (apd *AlembicPostgresDriver) WriteVersion(ctx context.Context, tx pgx.Tx, version, replaced string) error {
