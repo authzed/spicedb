@@ -7,12 +7,15 @@ import (
 	"github.com/authzed/spicedb/internal/datastore/common"
 	pgxcommon "github.com/authzed/spicedb/internal/datastore/postgres/common"
 	log "github.com/authzed/spicedb/internal/logging"
+	"github.com/authzed/spicedb/internal/spiffetls"
 )
 
 type postgresOptions struct {
 	readPoolOpts, writePoolOpts pgxcommon.PoolOptions
 
 	credentialsProviderName string
+
+	spiffeOptions spiffetls.Options
 
 	watchBufferLength            uint16
 	watchChangeBufferMaximumSize uint64
@@ -417,6 +420,16 @@ func AllowedMigrations(allowedMigrations []string) Option {
 // Empty by default.
 func CredentialsProviderName(credentialsProviderName string) Option {
 	return func(po *postgresOptions) { po.credentialsProviderName = credentialsProviderName }
+}
+
+// WithSPIFFE configures the connections to Postgres to authenticate over
+// mutual TLS with an X.509-SVID from the SPIFFE Workload API, and to accept
+// only a server the options allow; see spiffetls.Options. The connection URI
+// must not configure TLS itself: file-based sslcert, sslkey or sslrootcert
+// settings, and an sslmode weaker than require, are rejected rather than
+// silently replaced.
+func WithSPIFFE(opts spiffetls.Options) Option {
+	return func(po *postgresOptions) { po.spiffeOptions = opts }
 }
 
 // FilterMaximumIDCount is the maximum number of IDs that can be used to filter IDs in queries
