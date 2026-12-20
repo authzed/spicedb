@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
+### Added
+- `queryopt.Pipeline` now exposes `Order()` and `Explain()`, so the resolved order of query-planner optimization passes (and the explicit `After` or implicit hint-based dependency that placed each pass where it landed) can be inspected without recomputing dependency resolution by hand. This is read-only tooling over the existing dependency graph; it does not change pass selection, ordering, or behavior for any request. (https://github.com/authzed/spicedb/issues/3131)
 ### Fixed
 - Permissions using `self` now respect the requested subject type and relation in lookups. Schema diffs and subject type discovery also handle `self` correctly.
 - LookupResources no longer considers wildcard relationships when looking up a subject set of the same type.
