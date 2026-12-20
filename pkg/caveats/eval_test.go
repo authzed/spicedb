@@ -139,6 +139,31 @@ func TestEvaluateCaveat(t *testing.T) {
 			[]string{"a", "b"},
 		},
 		{
+			"missing variable used more than once is reported once",
+			MustEnvForVariablesWithDefaultTypeSet(map[string]types.VariableType{
+				"a": types.Default.IntType,
+			}),
+			"a == 2 || a == 3 || a == 4",
+			map[string]any{},
+			"",
+			false,
+			"a == 2 || a == 3 || a == 4",
+			[]string{"a"},
+		},
+		{
+			"repeated missing variables are reported once in first-seen order",
+			MustEnvForVariablesWithDefaultTypeSet(map[string]types.VariableType{
+				"a": types.Default.IntType,
+				"b": types.Default.IntType,
+			}),
+			"b == 1 || a == 2 || b == 3 || a == 4",
+			map[string]any{},
+			"",
+			false,
+			"b == 1 || a == 2 || b == 3 || a == 4",
+			[]string{"b", "a"},
+		},
+		{
 			"missing variable for left side of and boolean expression",
 			MustEnvForVariablesWithDefaultTypeSet(map[string]types.VariableType{
 				"a": types.Default.IntType,

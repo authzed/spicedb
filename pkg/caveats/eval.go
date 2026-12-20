@@ -125,12 +125,21 @@ func EvaluateCaveatWithConfig(caveat *CompiledCaveat, contextValues map[string]a
 	// If the value produced has Unknown type, then it means required context was missing.
 	if types.IsUnknown(val) {
 		unknownVal := val.(*types.Unknown)
+		// CEL reports one unknown ID per reference to a variable, so a variable used
+		// several times in the expression shows up several times. Report each name once,
+		// in the order it was first seen.
 		missingVarNames := make([]string, 0, len(unknownVal.IDs()))
+		seenVarNames := make(map[string]struct{}, len(unknownVal.IDs()))
 		for _, id := range unknownVal.IDs() {
 			trails, ok := unknownVal.GetAttributeTrails(id)
 			if ok {
 				for _, attributeTrail := range trails {
-					missingVarNames = append(missingVarNames, attributeTrail.String())
+					name := attributeTrail.String()
+					if _, seen := seenVarNames[name]; seen {
+						continue
+					}
+					seenVarNames[name] = struct{}{}
+					missingVarNames = append(missingVarNames, name)
 				}
 			}
 		}
