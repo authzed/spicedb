@@ -3,6 +3,7 @@ package server
 
 import (
 	dispatch "github.com/authzed/spicedb/internal/dispatch"
+	dispatchstrategy "github.com/authzed/spicedb/internal/middleware/dispatchstrategy"
 	memoryprotection "github.com/authzed/spicedb/internal/middleware/memoryprotection"
 	consistency "github.com/authzed/spicedb/pkg/middleware/consistency"
 	defaults "github.com/creasty/defaults"
@@ -44,6 +45,7 @@ func (m *MiddlewareOption) ToOption() MiddlewareOptionOption {
 		to.MiddlewareServiceLabel = m.MiddlewareServiceLabel
 		to.MismatchingZedTokenOption = m.MismatchingZedTokenOption
 		to.MemoryUsageProvider = m.MemoryUsageProvider
+		to.DispatchStrategyOverrides = m.DispatchStrategyOverrides
 	}
 }
 
@@ -173,5 +175,12 @@ func WithMismatchingZedTokenOption(mismatchingZedTokenOption consistency.Mismatc
 func WithMemoryUsageProvider(memoryUsageProvider memoryprotection.MemoryUsageProvider) MiddlewareOptionOption {
 	return func(m *MiddlewareOption) {
 		m.MemoryUsageProvider = memoryUsageProvider
+	}
+}
+
+// WithDispatchStrategyOverrides returns an option that can set DispatchStrategyOverrides on a MiddlewareOption
+func WithDispatchStrategyOverrides(dispatchStrategyOverrides dispatchstrategy.Validator) MiddlewareOptionOption {
+	return func(m *MiddlewareOption) {
+		m.DispatchStrategyOverrides = dispatchStrategyOverrides
 	}
 }
