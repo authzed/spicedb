@@ -2062,6 +2062,75 @@ func TestCheckHintsPartialApplicationOverArrow(t *testing.T) {
 	require.Equal(v1.ResourceCheckResult_MEMBER, resp.ResultsByResourceId["anotherdoc"].Membership)
 }
 
+// TestCheckIntersectionArrowCaveatIsolatedPerResource is a regression test for #3568: a single
+// Check dispatch over an intersection arrow (`relation.all(subrelation)`) carrying multiple
+// resource IDs must not let one resource's tupleset-edge caveat leak onto a sibling resource
+// that shares the arrow-target subject. See checkIntersectionTupleToUserset / mappingsForSubject
+// in check.go and checkdispatchset.go.
+func TestCheckIntersectionArrowCaveatIsolatedPerResource(t *testing.T) {
+	require := require.New(t)
+
+	dispatcher, err := NewLocalOnlyDispatcher(MustNewDefaultDispatcherParametersForTesting())
+	require.NoError(err)
+	t.Cleanup(func() {
+		dispatcher.Close()
+	})
+
+	ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, 0, memdb.DisableGC)
+	require.NoError(err)
+
+	ds, revision := testfixtures.DatastoreFromSchemaAndTestRelationships(t, ds, `
+		definition user {}
+
+		definition team {
+			relation direct_member: user
+			permission member = direct_member
+		}
+
+		caveat teamcaveat(teamparam int) {
+			teamparam == 1
+		}
+
+		definition resource {
+			relation team: team with teamcaveat
+			permission view_by_all = team.all(member)
+		}
+
+	`, []tuple.Relationship{
+		tuple.MustParse("team:shared#direct_member@user:tom"),
+		tuple.MustParse("resource:clean#team@team:shared"),
+		tuple.MustParse("resource:dirty#team@team:shared[teamcaveat:{\"teamparam\":1}]"),
+	})
+
+	ctx := datalayer.ContextWithHandle(t.Context())
+	require.NoError(datalayer.SetInContext(ctx, datalayer.NewDataLayer(ds)))
+
+	resp, err := dispatcher.DispatchCheck(ctx, &v1.DispatchCheckRequest{
+		ResourceRelation: RR("resource", "view_by_all").ToCoreRR(),
+		ResourceIds:      []string{"clean", "dirty"},
+		Subject:          tuple.CoreONR("user", "tom", graph.Ellipsis),
+		ResultsSetting:   v1.DispatchCheckRequest_REQUIRE_ALL_RESULTS,
+		Metadata: &v1.ResolverMeta{
+			AtRevision:     revision.String(),
+			DepthRemaining: 50,
+			SchemaHash:     []byte(datalayer.NoSchemaHashForTesting),
+		},
+	})
+	require.NoError(err)
+
+	require.Len(resp.ResultsByResourceId, 2)
+
+	// resource:clean's own tupleset edge is uncaveated, so it must come back a determined
+	// MEMBER -- NOT caveated by resource:dirty's edge caveat, even though both share the
+	// team:shared subject in the same dispatch.
+	require.Equal(v1.ResourceCheckResult_MEMBER, resp.ResultsByResourceId["clean"].Membership)
+	require.Nil(resp.ResultsByResourceId["clean"].Expression)
+
+	// resource:dirty's own edge is genuinely caveated, so it must still come back CAVEATED_MEMBER.
+	require.Equal(v1.ResourceCheckResult_CAVEATED_MEMBER, resp.ResultsByResourceId["dirty"].Membership)
+	require.NotNil(resp.ResultsByResourceId["dirty"].Expression)
+}
+
 func newLocalDispatcher(t testing.TB) (context.Context, dispatch.Dispatcher, datastore.Revision) {
 	rawDS, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, 0, memdb.DisableGC)
 	require.NoError(t, err)

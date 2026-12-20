@@ -932,8 +932,21 @@ func checkIntersectionTupleToUserset(
 			}
 
 			// Add any caveats on the subject from the starting relationship(s) as well.
+			//
+			// mappingsForSubject returns one entry per resource that shares this subject (it is
+			// keyed by subject, not resource), so it can return caveats that belong to OTHER
+			// resource IDs dispatched in the same request. Each caveat gates only its own
+			// resource's tupleset edge and says nothing about any other resource's edge to the
+			// same subject, so it must be filtered to the resourceID being computed in this
+			// iteration of the outer loop -- otherwise one resource's edge caveat leaks onto a
+			// sibling resource that shares the subject, producing a wrong (over-restrictive)
+			// CAVEATED_MEMBER result for a resource whose own edge is actually uncaveated. See
+			// lookupViaIntersectionTupleToUserset / #3557 for the LookupSubjects analog of this bug.
 			resourceIDAndCaveats := checksToDispatch.mappingsForSubject(subject.ObjectType, subject.ObjectID, subject.Relation)
 			for _, riac := range resourceIDAndCaveats {
+				if riac.resourceID != resourceID {
+					continue
+				}
 				if riac.caveat != nil {
 					caveats = append(caveats, wrapCaveat(riac.caveat))
 				}
