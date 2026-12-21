@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cter "github.com/authzed/spicedb/internal/cursorediterator"
+	"github.com/authzed/spicedb/pkg/cursor"
 	"github.com/authzed/spicedb/pkg/datastore/options"
 	core "github.com/authzed/spicedb/pkg/proto/core/v1"
 	v1 "github.com/authzed/spicedb/pkg/proto/dispatch/v1"
@@ -508,4 +509,26 @@ func TestMustDatastoreIndexToString(t *testing.T) {
 		indexString, _ := mustDatastoreIndexToString(index)
 		require.Equal(t, "$dsi:someChunkID:group:second#member@user:tom#...", indexString)
 	})
+}
+
+func TestLookupResources3InvalidSubjectOffset(t *testing.T) {
+	for _, head := range []string{"-2", "2"} {
+		t.Run(head, func(t *testing.T) {
+			relation := &core.RelationReference{Namespace: "document", Relation: "viewer"}
+			refs := lr3refs{req: ValidatedLookupResources3Request{
+				DispatchLookupResources3Request: &v1.DispatchLookupResources3Request{
+					ResourceRelation: relation,
+					SubjectRelation:  relation,
+					SubjectIds:       []string{"one"},
+					OptionalCursor:   []string{head},
+				},
+			}}
+			lookup := &CursoredLookupResources3{}
+			for _, err := range lookup.unlimitedLookupResourcesIter(t.Context(), refs) {
+				require.ErrorAs(t, err, &cursor.InvalidCursorError{})
+				return
+			}
+			t.Fatal("expected an invalid cursor error")
+		})
+	}
 }
