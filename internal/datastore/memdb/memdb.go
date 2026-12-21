@@ -408,6 +408,7 @@ func (mdb *memdbDatastore) ReadWriteTx(
 		schemaHash := mdb.getCurrentSchemaHashNoLock()
 		snap := mdb.db.Snapshot()
 		mdb.revisions = append(mdb.revisions, snapshot{newRevision, schemaHash, snap})
+		mdb.trimExpiredRevisionsNoLock(nowRevision())
 		return newRevision, nil
 	}
 
