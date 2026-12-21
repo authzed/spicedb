@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/authzed/spicedb/internal/dispatch"
+	"github.com/authzed/spicedb/pkg/cursor"
 	"github.com/authzed/spicedb/pkg/datastore/options"
 	v1 "github.com/authzed/spicedb/pkg/proto/dispatch/v1"
 	"github.com/authzed/spicedb/pkg/tuple"
@@ -144,6 +145,42 @@ func TestWithSubsetInCursor(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, handlerCalled)
 	require.True(t, nextCalled)
+}
+
+func TestWithSubsetInCursorRejectsInvalidNegativeOffset(t *testing.T) {
+	ci, err := newCursorInformation(&v1.Cursor{DispatchVersion: 1, Sections: []string{"-5"}}, newLimitTracker(10), 1)
+	require.NoError(t, err)
+	err = withSubsetInCursor(ci,
+		func(int, afterResponseCursor) error { t.Fatal("handler called"); return nil },
+		func(cursorInformation) error { t.Fatal("next called"); return nil })
+	require.ErrorAs(t, err, &cursor.InvalidCursorError{})
+}
+
+func TestWithSubsetInCursorAcceptsCompletedOffset(t *testing.T) {
+	ci, err := newCursorInformation(&v1.Cursor{DispatchVersion: 1, Sections: []string{"-1"}}, newLimitTracker(10), 1)
+	require.NoError(t, err)
+	nextCalled := false
+	err = withSubsetInCursor(ci,
+		func(int, afterResponseCursor) error { t.Fatal("handler called"); return nil },
+		func(cursorInformation) error { nextCalled = true; return nil })
+	require.NoError(t, err)
+	require.True(t, nextCalled)
+}
+
+func TestWithParallelizedStreamingIterableInCursorRejectsInvalidOffset(t *testing.T) {
+	for _, offset := range []string{"-1", "2"} {
+		t.Run(offset, func(t *testing.T) {
+			ci, err := newCursorInformation(&v1.Cursor{DispatchVersion: 1, Sections: []string{offset}}, newLimitTracker(10), 1)
+			require.NoError(t, err)
+			stream := dispatch.NewCollectingDispatchStream[int](t.Context())
+			err = withParallelizedStreamingIterableInCursor(t.Context(), ci, []int{1}, stream, 1,
+				func(context.Context, cursorInformation, int, dispatch.Stream[int]) error {
+					t.Fatal("handler called")
+					return nil
+				})
+			require.ErrorAs(t, err, &cursor.InvalidCursorError{})
+		})
+	}
 }
 
 func TestCombineCursors(t *testing.T) {

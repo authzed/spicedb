@@ -11,6 +11,7 @@ import (
 
 	"github.com/authzed/spicedb/internal/dispatch"
 	"github.com/authzed/spicedb/internal/taskrunner"
+	"github.com/authzed/spicedb/pkg/cursor"
 	"github.com/authzed/spicedb/pkg/datastore/options"
 	v1 "github.com/authzed/spicedb/pkg/proto/dispatch/v1"
 	"github.com/authzed/spicedb/pkg/spiceerrors"
@@ -239,6 +240,9 @@ func withSubsetInCursor(
 	if err != nil {
 		return err
 	}
+	if afterIndex < -1 {
+		return cursor.NewInvalidCursorErr(fmt.Errorf("cursor offset %d is out of range", afterIndex))
+	}
 
 	if afterIndex >= 0 {
 		var foundCerr error
@@ -315,7 +319,7 @@ func withParallelizedStreamingIterableInCursor[T any, Q any](
 	}
 
 	if startingIndex < 0 || startingIndex > len(items) {
-		return spiceerrors.MustBugf("invalid cursor in withParallelizedStreamingIterableInCursor: found starting index %d for items %v", startingIndex, items)
+		return cursor.NewInvalidCursorErr(fmt.Errorf("cursor offset %d is out of range for %d items", startingIndex, len(items)))
 	}
 
 	itemsToRun := items[startingIndex:]
