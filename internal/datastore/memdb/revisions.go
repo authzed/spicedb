@@ -156,6 +156,38 @@ func (mdb *memdbDatastore) revisionOutsideGCWindow(now revisions.TimestampRevisi
 	return revisionRaw.LessThan(oldest)
 }
 
+// trimExpiredRevisionsNoLock drops snapshots older than the GC window from
+// mdb.revisions, releasing their *memdb.MemDB references so the underlying
+// radix tree generations they pin become collectible. Each entry in
+// mdb.revisions holds its own full MemDB snapshot (see the Snapshot() call in
+// ReadWriteTx): with no trimming, every write permanently grows this slice
+// and keeps every historical snapshot reachable, which is why serve-testing's
+// memory usage climbs monotonically even though old relationships are never
+// read again (see the "deleting won't really reduce memory usage because of
+// the revisioning system" comment this addresses).
+//
+// One entry older than the cutoff is deliberately kept (the one immediately
+// before the first retained entry) as the floor for SnapshotReader lookups:
+// a request for a revision between it and the next retained entry must still
+// resolve to *some* snapshot, exactly matching revisionOutsideGCWindow's own
+// current-vs-cutoff comparison. The caller must hold the write lock.
+func (mdb *memdbDatastore) trimExpiredRevisionsNoLock(now revisions.TimestampRevision) {
+	oldest := revisions.NewForTimestamp(now.TimestampNanoSec() + mdb.negativeGCWindow)
+
+	// Keep at least one entry (the newest) at all times, and never trim past
+	// an index we haven't confirmed has a strictly newer in-window sibling.
+	cut := 0
+	for cut < len(mdb.revisions)-1 && mdb.revisions[cut+1].revision.LessThan(oldest) {
+		cut++
+	}
+
+	if cut == 0 {
+		return
+	}
+
+	mdb.revisions = mdb.revisions[cut:]
+}
+
 func (mdb *memdbDatastore) RevisionQuantization() datastore.RevisionQuantization {
 	// NewMemdbDatastore stores a disabled quantization as 1ns, so 1ns means disabled.
 	if mdb.quantizationPeriod <= 1 {

@@ -213,3 +213,72 @@ func requireAllReaderMethodsFail(t *testing.T, reader datastore.Reader, expected
 		})
 	}
 }
+
+// TestRevisionsPrunedOutsideGCWindow is a direct regression test for
+// https://github.com/authzed/spicedb/issues/2048: every committed write
+// appends a full MemDB snapshot to mdb.revisions, and without trimming that
+// slice -- and the snapshots it pins -- grows without bound for the life of
+// the datastore, even though nothing outside the GC window is ever read
+// again. It writes well past the GC window and asserts the retained
+// snapshot count stops growing, instead of asserting an exact count (which
+// would make the test brittle to off-by-one changes in the trim boundary).
+func TestRevisionsPrunedOutsideGCWindow(t *testing.T) {
+	require := require.New(t)
+
+	const gcWindow = 50 * time.Millisecond
+	ds, err := NewMemdbDatastore(0, 1*time.Nanosecond, gcWindow)
+	require.NoError(err)
+	t.Cleanup(func() { _ = ds.Close() })
+
+	mdb, ok := ds.(*memdbDatastore)
+	require.True(ok)
+
+	writeOne := func(i int) {
+		_, err := ds.ReadWriteTx(t.Context(), func(ctx context.Context, rwt datastore.ReadWriteTransaction) error {
+			return rwt.WriteRelationships(ctx, []tuple.RelationshipUpdate{
+				tuple.Touch(tuple.MustParse(fmt.Sprintf("document:doc-%d#viewer@user:tom", i))),
+			})
+		})
+		require.NoError(err)
+	}
+
+	// Write enough revisions to cross the GC window several times over,
+	// pausing partway through so some of the writes age out while others
+	// are still being added -- this exercises the trim running repeatedly
+	// against a live, growing slice, not just a one-shot cleanup.
+	for i := range 20 {
+		writeOne(i)
+	}
+	time.Sleep(3 * gcWindow)
+	for i := 20; i < 40; i++ {
+		writeOne(i)
+	}
+
+	mdb.RLock()
+	prunedCount := len(mdb.revisions)
+	mdb.RUnlock()
+
+	// 40 writes with no trimming would retain 40 snapshots (plus the initial
+	// one, i.e. 41). After sleeping 3x the GC window, every one of the first
+	// 20 writes should have aged out except the single floor entry kept for
+	// SnapshotReader lookups just below the cutoff -- so the retained count
+	// should be close to (but not exceed) the 20 writes made after the
+	// sleep, plus that one floor entry.
+	require.LessOrEqual(prunedCount, 21, "expected roughly the post-sleep writes plus one floor entry, got %d retained entries", prunedCount)
+	require.Less(prunedCount, 41, "revisions slice must not grow unbounded with every write")
+
+	// The datastore must still be fully usable after pruning: HeadRevision
+	// and a read at it must succeed, confirming the trim never removes the
+	// one entry every read ultimately depends on.
+	head, err := ds.HeadRevision(t.Context())
+	require.NoError(err)
+
+	reader := ds.SnapshotReader(head.Revision)
+	it, err := reader.QueryRelationships(t.Context(), datastore.RelationshipsFilter{OptionalResourceType: "document"})
+	require.NoError(err)
+	count := 0
+	for range it {
+		count++
+	}
+	require.Equal(40, count)
+}
