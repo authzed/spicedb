@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"slices"
 	"sort"
@@ -21,6 +22,7 @@ import (
 	"github.com/authzed/spicedb/internal/telemetry/otelconv"
 	"github.com/authzed/spicedb/pkg/cache"
 	caveattypes "github.com/authzed/spicedb/pkg/caveats/types"
+	"github.com/authzed/spicedb/pkg/cursor"
 	"github.com/authzed/spicedb/pkg/datalayer"
 	"github.com/authzed/spicedb/pkg/datastore"
 	"github.com/authzed/spicedb/pkg/datastore/options"
@@ -373,12 +375,15 @@ func (crr *CursoredLookupResources3) unlimitedLookupResourcesIter(
 	ctx, span := tracer.Start(ctx, otelconv.EventDispatchLR3UnlimitedResults)
 	defer span.End()
 
-	cursor := refs.req.OptionalCursor
-
 	// Portion #1: If the requested resource type+relation matches the subject type+relation, then we've immediately
 	// found matching resources, as a permission always matches itself.
-	return cter.CursoredWithIntegerHeader(ctx, cursor,
+	return cter.CursoredWithIntegerHeader(ctx, refs.req.OptionalCursor,
 		func(ctx context.Context, startIndex int) iter.Seq2[possibleResource, error] {
+			// The cursor after the final subject points just past the last ID.
+			if startIndex < 0 || startIndex > len(refs.req.SubjectIds) {
+				return cter.YieldsError[possibleResource](cursor.NewInvalidCursorErr(errors.New("cursor subject offset out of range")))
+			}
+
 			// If the subject relation does not match the resource relation, we cannot yield any results for this
 			// portion.
 			if refs.req.SubjectRelation.Namespace != refs.req.ResourceRelation.Namespace ||
