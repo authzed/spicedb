@@ -277,7 +277,8 @@ func TestRevisionsPrunedOutsideGCWindow(t *testing.T) {
 	it, err := reader.QueryRelationships(t.Context(), datastore.RelationshipsFilter{OptionalResourceType: "document"})
 	require.NoError(err)
 	count := 0
-	for range it {
+	for _, err := range it {
+		require.NoError(err)
 		count++
 	}
 	require.Equal(40, count)
