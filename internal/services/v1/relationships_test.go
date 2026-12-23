@@ -1574,6 +1574,58 @@ func TestDeleteRelationshipsBeyondLimitPartial(t *testing.T) {
 	}
 }
 
+// TestDeleteRelationshipsExactLimitIsComplete covers
+// https://github.com/authzed/spicedb/issues/3585: when optional_limit exactly
+// matches the number of relationships left to delete, the datastore reports
+// LimitReached (it deleted exactly `limit` rows) even though nothing matching
+// the filter remains. The response should say COMPLETE, not PARTIAL, and a
+// subsequent cursored call should not be required.
+func TestDeleteRelationshipsExactLimitIsComplete(t *testing.T) {
+	t.Cleanup(func() {
+		goleak.VerifyNone(t, testutil.GoLeakIgnores()...)
+	})
+
+	for _, useCursor := range []bool{false, true} {
+		name := "non-cursored"
+		if useCursor {
+			name = "cursored"
+		}
+
+		t.Run(name, func(t *testing.T) {
+			require := require.New(t)
+
+			conn, ds, _ := testserver.NewTestServerWithConfig(t, 0, memdb.DisableGC, true,
+				testserver.DefaultTestServerConfig,
+				tf.StandardDatastoreWithData)
+			client := v1.NewPermissionsServiceClient(conn)
+
+			headRevResult, err := ds.HeadRevision(t.Context())
+			require.NoError(err)
+
+			existing := readOfType(require, "folder", client, zedtoken.MustNewFromRevisionForTesting(headRevResult.Revision, datalayer.NoSchemaHashInLegacyZedToken))
+			limit, err := safecast.Convert[uint32](len(existing))
+			require.NoError(err)
+			require.Greater(limit, uint32(0))
+
+			resp, err := client.DeleteRelationships(t.Context(), &v1.DeleteRelationshipsRequest{
+				RelationshipFilter: &v1.RelationshipFilter{
+					ResourceType: "folder",
+				},
+				OptionalLimit:                 limit,
+				OptionalAllowPartialDeletions: useCursor,
+			})
+			require.NoError(err)
+
+			require.Equal(v1.DeleteRelationshipsResponse_DELETION_PROGRESS_COMPLETE, resp.DeletionProgress)
+			require.Equal(uint64(limit), resp.RelationshipsDeletedCount)
+			require.Empty(resp.AfterResultCursor)
+
+			remaining := readOfType(require, "folder", client, resp.DeletedAt)
+			require.Empty(remaining)
+		})
+	}
+}
+
 func TestDeleteRelationshipsPreconditionsOverLimit(t *testing.T) {
 	t.Cleanup(func() {
 		goleak.VerifyNone(t, testutil.GoLeakIgnores()...)

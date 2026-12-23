@@ -690,11 +690,42 @@ func (ps *permissionServer) DeleteRelationships(ctx context.Context, req *v1.Del
 			}
 
 			if result.LimitReached {
-				deletionProgress = v1.DeleteRelationshipsResponse_DELETION_PROGRESS_PARTIAL
+				// LimitReached only tells us the delete consumed exactly as many
+				// relationships as the limit allowed; it does not tell us whether
+				// anything matching the filter remains. When the last batch happens
+				// to be exactly the limit, nothing is left and the caller should see
+				// COMPLETE rather than make an extra round trip to find that out.
+				filter, err := datastore.RelationshipsFilterFromPublicFilter(req.RelationshipFilter)
+				if err != nil {
+					return ps.rewriteError(ctx, err)
+				}
+
+				queryOpts := []options.QueryOptionsOption{options.WithLimit(options.LimitOne), options.WithQueryShape(queryshape.Varying)}
+				if useCursor && result.Cursor != nil {
+					queryOpts = append(queryOpts, options.WithAfter(result.Cursor))
+				}
+
+				remainingIt, err := rwt.QueryRelationships(ctx, filter, queryOpts...)
+				if err != nil {
+					return ps.rewriteError(ctx, err)
+				}
+
+				anyRemaining := false
+				for _, err := range remainingIt {
+					if err != nil {
+						return ps.rewriteError(ctx, err)
+					}
+					anyRemaining = true
+					break
+				}
+
+				if anyRemaining {
+					deletionProgress = v1.DeleteRelationshipsResponse_DELETION_PROGRESS_PARTIAL
+					afterDeleteCursor = result.Cursor
+				}
 			}
 
 			deletedRelationshipCount = result.NumDeleted
-			afterDeleteCursor = result.Cursor
 			return nil
 		}
 
