@@ -5,6 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 ### Fixed
+- Check and LookupResources: an intersection-arrow permission (`permission p = relation.all(subrelation)`) no longer applies one resource's tupleset-edge caveat to the other resources checked in the same dispatch. When a Check carried several resource IDs, through an outer arrow or a LookupResources batch, and two of them reached the same subject through the `.all(...)` relation with different edge caveats, the uncaveated resource was returned as caveated, so a client that evaluated the leaked caveat to false denied access that should have been granted. Each resource's result now carries only its own tupleset-edge caveats. (https://github.com/authzed/spicedb/issues/3568)
 - Permissions using `self` now respect the requested subject type and relation in lookups. Schema diffs and subject type discovery also handle `self` correctly.
 - LookupResources no longer considers wildcard relationships when looking up a subject set of the same type.
 - LookupResources no longer fails with `cannot call HintForEntrypoint for kind SELF_ENTRYPOINT` when `self` appears under an intersection or exclusion, for example `self & settings->can` reached through an arrow, or `self - blocked`. CheckPermission was not affected. (https://github.com/authzed/spicedb/issues/3581)
