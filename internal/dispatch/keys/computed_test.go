@@ -439,6 +439,83 @@ func TestStableCacheKeys(t *testing.T) {
 			},
 			"de839ec8eea2f7bf19",
 		},
+		{
+			"lookup resources 3",
+			func() DispatchCacheKey {
+				key, _ := lookupResourcesRequest3ToKey(&v1.DispatchLookupResources3Request{
+					ResourceRelation: RR("document", "view"),
+					SubjectRelation:  RR("user", "..."),
+					SubjectIds:       []string{"mariah"},
+					TerminalSubject:  ONR("user", "mariah", "..."),
+					Metadata: &v1.ResolverMeta{
+						AtRevision: "1234",
+						SchemaHash: []byte(datalayer.NoSchemaHashForTesting),
+					},
+				})
+				return key
+			},
+			"f99fb584a582dfdf07",
+		},
+		{
+			"lookup resources 3 with non-zero limit",
+			func() DispatchCacheKey {
+				key, _ := lookupResourcesRequest3ToKey(&v1.DispatchLookupResources3Request{
+					ResourceRelation: RR("document", "view"),
+					SubjectRelation:  RR("user", "..."),
+					SubjectIds:       []string{"mariah"},
+					TerminalSubject:  ONR("user", "mariah", "..."),
+					Metadata: &v1.ResolverMeta{
+						AtRevision: "1234",
+						SchemaHash: []byte(datalayer.NoSchemaHashForTesting),
+					},
+					OptionalLimit: 42,
+				})
+				return key
+			},
+			"9a9cd28acfe69ed544",
+		},
+		{
+			"lookup resources 3 with context",
+			func() DispatchCacheKey {
+				key, _ := lookupResourcesRequest3ToKey(&v1.DispatchLookupResources3Request{
+					ResourceRelation: RR("document", "view"),
+					SubjectRelation:  RR("user", "..."),
+					SubjectIds:       []string{"mariah"},
+					TerminalSubject:  ONR("user", "mariah", "..."),
+					Metadata: &v1.ResolverMeta{
+						AtRevision: "1234",
+						SchemaHash: []byte(datalayer.NoSchemaHashForTesting),
+					},
+					Context: func() *structpb.Struct {
+						v, _ := structpb.NewStruct(map[string]any{
+							"foo": 1,
+							"bar": true,
+						})
+						return v
+					}(),
+				})
+				return key
+			},
+			"94e983bcb698aabab401",
+		},
+		{
+			"lookup resources 3 with cursor",
+			func() DispatchCacheKey {
+				key, _ := lookupResourcesRequest3ToKey(&v1.DispatchLookupResources3Request{
+					ResourceRelation: RR("document", "view"),
+					SubjectRelation:  RR("user", "..."),
+					SubjectIds:       []string{"mariah"},
+					TerminalSubject:  ONR("user", "mariah", "..."),
+					Metadata: &v1.ResolverMeta{
+						AtRevision: "1234",
+						SchemaHash: []byte(datalayer.NoSchemaHashForTesting),
+					},
+					OptionalCursor: []string{"foo", "bar"},
+				})
+				return key
+			},
+			"caebaa9986ecb7cf30",
+		},
 	}
 
 	for _, tc := range tcs {
@@ -514,6 +591,31 @@ var generatorFuncs = map[string]generatorFunc{
 		metadata *v1.ResolverMeta,
 	) (DispatchCacheKey, []string) {
 		key, _ := lookupResourcesRequest2ToKey(&v1.DispatchLookupResources2Request{
+			ResourceRelation: resourceRelation,
+			SubjectRelation:  subjectRelation,
+			SubjectIds:       subjectIds,
+			TerminalSubject:  ONR(subjectRelation.Namespace, subjectIds[0], subjectRelation.Relation),
+			Metadata:         metadata,
+		})
+		return key, []string{
+			resourceRelation.Namespace,
+			resourceRelation.Relation,
+			subjectRelation.Namespace,
+			subjectIds[0],
+			subjectRelation.Relation,
+		}
+	},
+
+	// Lookup Resources 3. It uses the same data as Lookup Resources 2, so its keys must differ
+	// from LR2's only by prefix.
+	string(lookupResources3Prefix): func(
+		resourceIds []string,
+		subjectIds []string,
+		resourceRelation *core.RelationReference,
+		subjectRelation *core.RelationReference,
+		metadata *v1.ResolverMeta,
+	) (DispatchCacheKey, []string) {
+		key, _ := lookupResourcesRequest3ToKey(&v1.DispatchLookupResources3Request{
 			ResourceRelation: resourceRelation,
 			SubjectRelation:  subjectRelation,
 			SubjectIds:       subjectIds,
@@ -713,6 +815,49 @@ func TestCacheKeyNoOverlap(t *testing.T) {
 					}
 				})
 			}
+		})
+	}
+}
+
+// TestLookupResources2And3KeysDiffer checks that LR2 and LR3 requests with the same fields get
+// different cache keys, so a cached response of one type is never served for the other.
+func TestLookupResources2And3KeysDiffer(t *testing.T) {
+	newMetadata := func() *v1.ResolverMeta {
+		return &v1.ResolverMeta{
+			AtRevision: "1234",
+			SchemaHash: []byte(datalayer.NoSchemaHashForTesting),
+		}
+	}
+
+	for _, cursor := range [][]string{nil, {"section1", "section2"}} {
+		t.Run(fmt.Sprintf("cursor=%v", cursor), func(t *testing.T) {
+			lr2Req := &v1.DispatchLookupResources2Request{
+				ResourceRelation: RR("document", "view"),
+				SubjectRelation:  RR("user", "..."),
+				SubjectIds:       []string{"tom"},
+				TerminalSubject:  ONR("user", "tom", "..."),
+				OptionalLimit:    10,
+				Metadata:         newMetadata(),
+			}
+			if cursor != nil {
+				lr2Req.OptionalCursor = &v1.Cursor{Sections: cursor}
+			}
+
+			lr2Key, err := lookupResourcesRequest2ToKey(lr2Req)
+			require.NoError(t, err)
+
+			lr3Key, err := lookupResourcesRequest3ToKey(&v1.DispatchLookupResources3Request{
+				ResourceRelation: RR("document", "view"),
+				SubjectRelation:  RR("user", "..."),
+				SubjectIds:       []string{"tom"},
+				TerminalSubject:  ONR("user", "tom", "..."),
+				OptionalCursor:   cursor,
+				OptionalLimit:    10,
+				Metadata:         newMetadata(),
+			})
+			require.NoError(t, err)
+
+			require.NotEqual(t, lr2Key, lr3Key)
 		})
 	}
 }

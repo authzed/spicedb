@@ -173,23 +173,7 @@ func (pgd *pgDatastore) Watch(
 				}
 
 				// The next poll starts from a snapshot that sees every transaction delivered so far.
-				// It combines:
-				// - the current snapshot. The snapshot of a transaction read in this poll may not
-				//   see a shorter transaction that started after it and was delivered by an
-				//   earlier poll: restarting from it would deliver that transaction again.
-				// - the snapshot of each transaction read in this poll, which sees that
-				//   transaction as complete. It sees only transactions that committed before that
-				//   transaction started, and this poll or an earlier one delivered them.
-				lastTxn := newTxns[len(newTxns)-1]
-				seen := currentTxn.snapshot
-				for _, newTx := range newTxns {
-					seen = seen.markCompleteFrom(newTx.snapshot)
-				}
-				currentTxn = postgresRevision{
-					snapshot:                      seen,
-					optionalTxID:                  lastTxn.optionalTxID,
-					optionalInexactNanosTimestamp: lastTxn.optionalInexactNanosTimestamp,
-				}
+				currentTxn = mergeWatchRevisions(currentTxn, newTxns)
 
 				// If checkpoints were requested, output a checkpoint. While the Postgres datastore does not
 				// move revisions forward outside of changes, these could be necessary if the caller is
@@ -215,6 +199,38 @@ func (pgd *pgDatastore) Watch(
 	}()
 
 	return updates, errs
+}
+
+// mergeWatchRevisions returns the revision after a poll that read newTxns, in commit
+// timestamp order, starting from current. Its snapshot combines:
+//   - the current snapshot. The snapshot of a transaction read in this poll may not
+//     see a shorter transaction that started after it and was delivered by an
+//     earlier poll: restarting from it would deliver that transaction again.
+//   - the snapshot of each transaction read in this poll, which sees that
+//     transaction as complete. It sees only transactions that committed before that
+//     transaction started, and this poll or an earlier one delivered them.
+func mergeWatchRevisions(current postgresRevision, newTxns []postgresRevision) postgresRevision {
+	lastTxn := newTxns[len(newTxns)-1]
+	seen := current.snapshot
+	for _, newTx := range newTxns {
+		seen = seen.markCompleteFrom(newTx.snapshot)
+	}
+	merged := postgresRevision{
+		snapshot:                      seen,
+		optionalTxID:                  lastTxn.optionalTxID,
+		optionalInexactNanosTimestamp: lastTxn.optionalInexactNanosTimestamp,
+	}
+	// A standby that has replayed lastTxn's commit holds everything its own
+	// snapshot sees, because those transactions committed before lastTxn
+	// started. Nothing proves the same for transactions only the current
+	// snapshot or another transaction in this poll saw: their commit records
+	// can follow lastTxn's in the WAL even when they became visible on the
+	// primary first. When the checkpoint sees more than lastTxn's own snapshot,
+	// use the inline replica guard for reads at this revision.
+	if len(newTxns) > 1 || !seen.Equal(lastTxn.snapshot) {
+		merged.optionalTxID = xid8{}
+	}
+	return merged
 }
 
 func (pgd *pgDatastore) getNewRevisions(ctx context.Context, afterTX postgresRevision) ([]postgresRevision, error) {

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/authzed/spicedb/pkg/cursor"
 )
 
 func TestCursoredWithIntegerHeader(t *testing.T) {
@@ -439,34 +441,20 @@ func TestCursoredParallelIterators(t *testing.T) {
 		})
 	}
 
-	// Test panic cases separately since they can't be easily tested in table-driven tests
-	t.Run("panic cases", func(t *testing.T) {
+	t.Run("invalid branch index", func(t *testing.T) {
+		for _, head := range []string{"1", "2", "-1"} {
+			t.Run(head, func(t *testing.T) {
+				results := CursoredParallelIterators(t.Context(), Cursor{head}, 1, Empty[int])
+				items, err := collectUntilError(results)
+				require.Empty(t, items)
+				require.ErrorAs(t, err, &cursor.InvalidCursorError{})
+			})
+		}
+	})
+
+	t.Run("cancellation", func(t *testing.T) {
 		ctx := t.Context()
 		concurrency := uint16(1)
-
-		t.Run("starting index equal to length panics", func(t *testing.T) {
-			iter1 := simpleIterator([]int{1}, "iter1")
-
-			require.Panics(t, func() {
-				results := CursoredParallelIterators(ctx, Cursor{"1"}, concurrency, iter1)
-				for _, err := range results {
-					require.NoError(t, err)
-					// Consume iterator to trigger panic
-				}
-			})
-		})
-
-		t.Run("starting index greater than length panics", func(t *testing.T) {
-			iter1 := simpleIterator([]int{1}, "iter1")
-
-			require.Panics(t, func() {
-				results := CursoredParallelIterators(ctx, Cursor{"2"}, concurrency, iter1)
-				for _, err := range results {
-					require.NoError(t, err)
-					// Consume iterator to trigger panic
-				}
-			})
-		})
 
 		// Test context cancellation to ensure later iterators don't run
 		t.Run("context cancellation prevents later iterators from running", func(t *testing.T) {

@@ -492,7 +492,7 @@ func DeleteRelationshipsTest(t *testing.T, tester DatastoreTester) {
 // invalid revisions hold for a particular datastore.
 func InvalidReadsTest(t *testing.T, tester DatastoreTester) {
 	t.Run("revision expiration", func(t *testing.T) {
-		testGCDuration := 600 * time.Millisecond
+		testGCDuration := 2 * time.Second
 
 		require := require.New(t)
 
@@ -512,23 +512,23 @@ func InvalidReadsTest(t *testing.T, tester DatastoreTester) {
 		require.ErrorAs(err, &revisionErr)
 
 		newRel := makeTestRel("one", "one")
-		firstWrite, err := common.WriteRelationships(ctx, ds, tuple.UpdateOperationCreate, newRel)
-		require.NoError(err)
+		writeAndCheck := func() (datastore.Revision, error) {
+			rev, err := common.WriteRelationships(ctx, ds, tuple.UpdateOperationTouch, newRel)
+			if err != nil {
+				return datastore.NoRevision, err
+			}
+			return rev, ds.CheckRevision(ctx, rev)
+		}
 
 		// Check that we can read at the just written revision
-		err = ds.CheckRevision(ctx, firstWrite)
-		require.NoError(err)
+		firstWrite := requireFreshRevision(t, writeAndCheck, "expected just written revision to be within GC window")
 
 		// Wait the duration required to allow the revision to expire
 		time.Sleep(testGCDuration * 2)
 
-		// Write another relationship which will allow the first revision to expire
-		nextWrite, err := common.WriteRelationships(ctx, ds, tuple.UpdateOperationTouch, newRel)
-		require.NoError(err)
-
-		// Check that we can read at the just written revision
-		err = ds.CheckRevision(ctx, nextWrite)
-		require.NoError(err)
+		// Write another relationship which will allow the first revision to expire,
+		// and check that we can read at the just written revision
+		requireFreshRevision(t, writeAndCheck, "expected just written revision to be within GC window")
 
 		// Check that we can no longer read the old revision (now allowed to expire)
 		err = ds.CheckRevision(ctx, firstWrite)
@@ -1655,6 +1655,46 @@ func QueryRelationshipsWithVariousFiltersTest(t *testing.T, tester DatastoreTest
 				"document:first#viewer@user:tom",
 				"document:second#viewer@anotheruser:fred",
 				"folder:someotherfolder#viewer@user:tom",
+			},
+		},
+		{
+			name: "excluded subject ids",
+			filter: datastore.RelationshipsFilter{
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{
+					{
+						OptionalSubjectType:        "user",
+						OptionalExcludedSubjectIds: []string{"*"},
+					},
+				},
+			},
+			relationships: []string{
+				"document:first#viewer@user:tom",
+				"document:second#viewer@user:*",
+				"folder:secondfolder#viewer@anotheruser:fred",
+				"folder:someotherfolder#viewer@user:fred",
+			},
+			expected: []string{
+				"document:first#viewer@user:tom",
+				"folder:someotherfolder#viewer@user:fred",
+			},
+		},
+		{
+			name: "subject ids with excluded subject ids",
+			filter: datastore.RelationshipsFilter{
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{
+					{
+						OptionalSubjectIds:         []string{"tom", "fred"},
+						OptionalExcludedSubjectIds: []string{"fred"},
+					},
+				},
+			},
+			relationships: []string{
+				"document:first#viewer@user:tom",
+				"document:second#viewer@anotheruser:fred",
+				"folder:someotherfolder#viewer@user:sarah",
+			},
+			expected: []string{
+				"document:first#viewer@user:tom",
 			},
 		},
 		{

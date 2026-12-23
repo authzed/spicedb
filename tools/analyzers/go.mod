@@ -1,6 +1,6 @@
 module github.com/authzed/spicedb/tools/analyzers
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/samber/lo v1.53.0
