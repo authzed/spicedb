@@ -256,7 +256,7 @@ func (c *Config) complete(ctx context.Context) (*completedServerConfig, error) {
 		}
 	}()
 
-	err = c.handleGrpcAuthn(ctx)
+	apiAuthFunc, err := c.grpcAuthFunc(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -395,13 +395,6 @@ func (c *Config) complete(ctx context.Context) (*completedServerConfig, error) {
 		closeables.AddWithoutError(cc.Close)
 		log.Ctx(ctx).Info().EmbedObject(cc).Msg("configured dispatch cache")
 
-		// TODO: is there a circumstance under which this could be empty?
-		dispatchPresharedKey := ""
-
-		if len(c.PresharedSecureKey) > 0 {
-			dispatchPresharedKey = c.PresharedSecureKey[0]
-		}
-
 		hashringConfigJSON, err := (&consistent.BalancerConfig{
 			ReplicationFactor: c.DispatchHashringReplicationFactor,
 			Spread:            c.DispatchHashringSpread,
@@ -424,7 +417,7 @@ func (c *Config) complete(ctx context.Context) (*completedServerConfig, error) {
 			combineddispatch.SecondaryUpstreamExprs(c.DispatchSecondaryUpstreamExprs),
 			combineddispatch.SecondaryMaximumPrimaryHedgingDelays(c.DispatchSecondaryMaximumPrimaryHedgingDelays),
 			combineddispatch.SecondaryStrategies(c.DispatchSecondaryStrategies),
-			combineddispatch.GrpcPresharedKey(dispatchPresharedKey),
+			combineddispatch.GrpcPresharedKeys(c.PresharedSecureKey...),
 			combineddispatch.GrpcDialOpts(
 				grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 				grpc.WithDefaultServiceConfig(hashringConfigJSON),
@@ -526,7 +519,7 @@ func (c *Config) complete(ctx context.Context) (*completedServerConfig, error) {
 
 	opts := MiddlewareOption{
 		Logger:                    log.Logger,
-		AuthFunc:                  c.GRPCAuthFunc,
+		AuthFunc:                  apiAuthFunc,
 		EnableVersionResponse:     !c.DisableVersionResponse,
 		DispatcherForMiddleware:   dispatcher,
 		EnableRequestLog:          c.EnableRequestLogs,
@@ -724,28 +717,26 @@ func (c *Config) complete(ctx context.Context) (*completedServerConfig, error) {
 	}, nil
 }
 
-func (c *Config) handleGrpcAuthn(ctx context.Context) error {
-	if len(c.PresharedSecureKey) < 1 && c.GRPCAuthFunc == nil {
-		return errors.New("a preshared key must be provided to authenticate API requests")
+func (c *Config) grpcAuthFunc(ctx context.Context) (grpc_auth.AuthFunc, error) {
+	if c.GRPCAuthFunc != nil {
+		log.Ctx(ctx).Trace().Msg("using preconfigured auth function")
+		return c.GRPCAuthFunc, nil
 	}
 
-	if c.GRPCAuthFunc == nil {
-		log.Ctx(ctx).Trace().Int("preshared-keys-count", len(c.PresharedSecureKey)).Msg("using gRPC auth with preshared key(s)")
+	if len(c.PresharedSecureKey) == 0 {
+		return nil, errors.New("a preshared key must be provided to authenticate API requests")
+	}
 
-		for index, presharedKey := range c.PresharedSecureKey {
-			if len(presharedKey) == 0 {
-				return fmt.Errorf("preshared key #%d is empty", index+1)
-			}
-
-			log.Ctx(ctx).Trace().Int("preshared-key-"+strconv.Itoa(index+1)+"-length", len(presharedKey)).Msg("preshared key configured")
+	log.Ctx(ctx).Trace().Int("preshared-keys-count", len(c.PresharedSecureKey)).Msg("using gRPC auth with preshared key(s)")
+	for index, presharedKey := range c.PresharedSecureKey {
+		if len(presharedKey) == 0 {
+			return nil, fmt.Errorf("preshared key #%d is empty", index+1)
 		}
 
-		c.GRPCAuthFunc = auth.MustRequirePresharedKey(c.PresharedSecureKey)
-	} else {
-		log.Ctx(ctx).Trace().Msg("using preconfigured auth function")
+		log.Ctx(ctx).Trace().Int("preshared-key-"+strconv.Itoa(index+1)+"-length", len(presharedKey)).Msg("preshared key configured")
 	}
 
-	return nil
+	return auth.MustRequirePresharedKey(c.PresharedSecureKey), nil
 }
 
 func (c *Config) handleMismatchZedTokenOption() (consistency.MismatchingTokenOption, error) {
@@ -783,11 +774,11 @@ func (c *Config) BuildMemoryUsageProvider() memoryprotection.MemoryUsageProvider
 
 func (c *Config) buildDispatchServer(memoryUsageProvider memoryprotection.MemoryUsageProvider, ds datastore.Datastore, cachingClusterDispatch dispatch.Dispatcher, otelOpts []otelgrpc.Option, dlOpts []datalayer.DataLayerOption) (util.RunnableGRPCServer, error) {
 	if len(c.DispatchUnaryMiddleware) == 0 && len(c.DispatchStreamingMiddleware) == 0 {
-		if c.GRPCAuthFunc == nil {
-			c.DispatchUnaryMiddleware, c.DispatchStreamingMiddleware = DefaultDispatchMiddleware(log.Logger, auth.MustRequirePresharedKey(c.PresharedSecureKey), ds, c.DisableGRPCLatencyHistogram, memoryUsageProvider, dlOpts...)
-		} else {
-			c.DispatchUnaryMiddleware, c.DispatchStreamingMiddleware = DefaultDispatchMiddleware(log.Logger, c.GRPCAuthFunc, ds, c.DisableGRPCLatencyHistogram, memoryUsageProvider, dlOpts...)
+		dispatchAuthFunc := c.GRPCAuthFunc
+		if dispatchAuthFunc == nil {
+			dispatchAuthFunc = auth.MustRequireDispatchPresharedKey(c.PresharedSecureKey)
 		}
+		c.DispatchUnaryMiddleware, c.DispatchStreamingMiddleware = DefaultDispatchMiddleware(log.Logger, dispatchAuthFunc, ds, c.DisableGRPCLatencyHistogram, memoryUsageProvider, dlOpts...)
 	}
 
 	dispatchGrpcServer, err := c.DispatchServer.Complete(zerolog.InfoLevel,
