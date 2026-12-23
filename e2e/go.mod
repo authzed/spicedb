@@ -86,3 +86,5 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	resenje.org/singleflight v0.4.3 // indirect
 )
+
+replace github.com/authzed/authzed-go => github.com/Aweave15/authzed-go v0.0.0-20261219192751-c5b7a3ce248f

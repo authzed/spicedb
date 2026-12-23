@@ -263,3 +263,5 @@ require (
 	golang.org/x/tools v0.52.1-0.20261106145633-d407941a339a // indirect
 	google.golang.org/genproto v0.0.0-20261012220534-4341edf3f941 // indirect
 )
+
+replace github.com/authzed/authzed-go => github.com/Aweave15/authzed-go v0.0.0-20261219192751-c5b7a3ce248f
