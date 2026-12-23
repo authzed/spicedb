@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"path/filepath"
 	"strings"
 
 	"github.com/authzed/spicedb/internal/logging"
@@ -32,28 +31,42 @@ func importFile(fsys fs.FS, filePath string, toplevel *dslNode, mapper input.Pos
 	return parsedSchema, content, err
 }
 
-// Take a filepath and ensure that it's local to the current context.
-func validateFilepath(importPath string, toplevel *dslNode, mapper input.PositionMapper) error {
-	nodeSource, _ := toplevel.GetString(dslshape.NodePredicateSource)
-	if strings.Contains(importPath, "..") {
-		errMsg := fmt.Errorf("import path %q contains '..'; paths must stay within their directory", importPath)
-		return toContextError(errMsg.Error(), nodeSource, toplevel, mapper)
+// resolveImportPath joins an import path against the prefix of the importing
+// file and validates the result in one step. It ensures that an import path
+// resolves within the source filesystem the compiler was invoked with.
+// Validation runs on the path resolved against the importing file's directory,
+// so `..` segments are allowed when they stay inside the filesystem root (for
+// example, a schema in `foo/` importing `../bar/bar.zed`), and rejected when
+// they escape it.
+func resolveImportPath(sourcePrefix, importPath string) (string, error) {
+	if importPath == "" {
+		return "", fmt.Errorf("import path %q is empty", importPath)
 	}
 	// Import paths are resolved against an fs.FS, which requires slash-separated
 	// relative paths without backslashes on every OS.
 	if strings.Contains(importPath, "\\") {
-		errMsg := fmt.Errorf("import path %q must use forward slashes ('/')", importPath)
-		return toContextError(errMsg.Error(), nodeSource, toplevel, mapper)
+		return "", fmt.Errorf("import path %q must use forward slashes ('/')", importPath)
 	}
-	// NOTE: This is slightly overly restrictive; it should theoretically be possible
-	// to take a given filepath and figure out whether it's local to the context where
-	// the compiler is being invoked, rather than whether it's local to the source
-	// folder of the current context. The assumption is that that won't matter
-	// right now, and we can fix it if we need to.
-	cleaned := path.Clean(importPath)
-	if !fs.ValidPath(cleaned) || !filepath.IsLocal(importPath) {
-		errMsg := fmt.Errorf("import path %q is outside the directory where the root schema is defined", importPath)
-		return toContextError(errMsg.Error(), nodeSource, toplevel, mapper)
+	// Reject absolute import paths explicitly: path.Join(sourcePrefix,
+	// "/bar/bar.zed") silently yields "foo/bar/bar.zed" for a file in
+	// subdirectory "foo", which would otherwise pass validation below.
+	if strings.HasPrefix(importPath, "/") {
+		return "", fmt.Errorf("import path %q must be relative and must stay within the directory where compilation is rooted", importPath)
 	}
-	return nil
+	cleaned := path.Join(sourcePrefix, importPath)
+	if cleaned == "." || path.Clean(importPath) == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || !fs.ValidPath(cleaned) {
+		return "", fmt.Errorf("import path %q must stay within the directory where compilation is rooted", importPath)
+	}
+	return cleaned, nil
+}
+
+// resolveAndValidateImportPath wraps resolveImportPath and attaches source
+// context to any validation error.
+func resolveAndValidateImportPath(sourcePrefix, importPath string, toplevel *dslNode, mapper input.PositionMapper) (string, error) {
+	resolvedPath, err := resolveImportPath(sourcePrefix, importPath)
+	if err != nil {
+		nodeSource, _ := toplevel.GetString(dslshape.NodePredicateSource)
+		return "", toContextError(err.Error(), nodeSource, toplevel, mapper)
+	}
+	return resolvedPath, nil
 }

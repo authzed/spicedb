@@ -1,0 +1,11 @@
+definition user {}
+
+definition foo {
+	relation viewer: user
+	permission view = viewer
+}
+
+definition resource {
+	relation viewer: user
+	permission view = viewer
+}
