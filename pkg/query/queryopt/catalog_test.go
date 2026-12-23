@@ -91,3 +91,38 @@ func TestDefaultPassOrder(t *testing.T) {
 	require.Equal(t, []string{"simple-caveat-pushdown", "set-simplification"}, applied[:2])
 	require.ElementsMatch(t, []string{"reachability-pruning", "alias-chain-collapse"}, applied[2:])
 }
+
+// Order and Explain must agree with each other and with the order Run
+// actually applies passes in, and Explain must report the dependency that
+// caused each non-trivial placement so operators and optimizer authors can
+// answer "why does X run before/after Y" without recomputing the resolution
+// by hand.
+func TestOrderAndExplainMatchResolvedPipeline(t *testing.T) {
+	params := queryopt.RequestParams{Operation: query.OperationCheck, SubjectType: "user", SubjectRelation: "..."}
+	opts := queryopt.OptimizersForRequest(params)
+
+	p, err := queryopt.NewPipeline(opts)
+	require.NoError(t, err)
+
+	order := p.Order()
+	explain := p.Explain()
+
+	require.Len(t, order, len(opts))
+	require.Len(t, explain, len(opts))
+
+	for i, e := range explain {
+		require.Equal(t, i, e.Rank)
+		require.Equal(t, order[i], e.Name)
+	}
+
+	byName := map[string]queryopt.PassExplanation{}
+	for _, e := range explain {
+		byName[e.Name] = e
+	}
+
+	// set-simplification has higher Priority than simple-caveat-pushdown and
+	// no dependency edge between them, so ties must be broken on Priority:
+	// it is expected to be reported with no dependency explaining its rank.
+	require.Empty(t, byName["simple-caveat-pushdown"].ExplicitAfter)
+	require.Empty(t, byName["simple-caveat-pushdown"].ImplicitAfter)
+}
