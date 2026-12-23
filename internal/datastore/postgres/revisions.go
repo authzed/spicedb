@@ -28,7 +28,7 @@ const (
 	//   %[1] Name of xid column
 	//   %[2] Relationship tuple transaction table
 	//   %[3] Name of timestamp column
-	//   %[4] Quantization period (in nanoseconds)
+	//   %[4] Heartbeat interval (in nanoseconds)
 	//   %[5] Name of snapshot column
 	insertHeartBeatRevision = `
 	INSERT INTO %[2]s (%[1]s, %[5]s)
