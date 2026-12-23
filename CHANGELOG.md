@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - LookupResources no longer considers wildcard relationships when looking up a subject set of the same type.
 - LookupResources no longer fails with `cannot call HintForEntrypoint for kind SELF_ENTRYPOINT` when `self` appears under an intersection or exclusion, for example `self & settings->can` reached through an arrow, or `self - blocked`. CheckPermission was not affected. (https://github.com/authzed/spicedb/issues/3581)
 - API: a ZedToken from another datastore instance whose revision uses a different format, for example a CockroachDB token sent to a SpiceDB on Postgres, now follows `--mismatch-zed-token-behavior` instead of always failing with `InvalidArgument`. The token's datastore ID is now checked before its revision is parsed. Tokens from this datastore with a revision it cannot parse still fail, and Watch and `at_exact_snapshot` still reject tokens from another datastore. (https://github.com/authzed/spicedb/pull/3590)
+- Tracing: `--otel-service-name` sets the standard `service.name` resource attribute again. Since v1.57.0 it set a custom `spicedb.external.service.name` attribute instead, so exported traces had no `service.name` and backends such as Grafana Tempo showed SpiceDB as an unnamed service. The custom attribute is removed. `OTEL_SERVICE_NAME` still takes precedence over the flag. (https://github.com/authzed/spicedb/issues/3483)
 
 ## [1.58.0] - 2026-12-14
 ### Added
