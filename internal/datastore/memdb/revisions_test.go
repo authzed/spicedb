@@ -107,6 +107,12 @@ func TestOptimizedRevisionFallbackReportsNoValidity(t *testing.T) {
 		require.Zero(t, fallback.ValidFor,
 			"head was substituted for the quantized revision, so the quantized revision's validity must not be reported")
 
+		// A ValidFor 0 result is the documented exception to landing on a boundary.
+		q := datastore.UnwrapAs[datastore.RevisionQuantizationProvider](ds).RevisionQuantization()
+		k, ok := q.Window(fallback.Revision)
+		require.True(t, ok)
+		require.False(t, q.Boundary(k).Equal(fallback.Revision))
+
 		// Past the next boundary the quantized revision is itself servable, the
 		// fallback no longer applies, and a real validity is expected again.
 		time.Sleep(time.Until(nextQuantizationBoundary(quantization).Add(time.Millisecond)))
@@ -115,6 +121,9 @@ func TestOptimizedRevisionFallbackReportsNoValidity(t *testing.T) {
 		require.NoError(t, err)
 		require.Positive(t, quantized.ValidFor,
 			"the quantized revision is servable here, so it should carry its own validity")
+		k, ok = q.Window(quantized.Revision)
+		require.True(t, ok)
+		require.True(t, q.Boundary(k).Equal(quantized.Revision))
 	})
 }
 

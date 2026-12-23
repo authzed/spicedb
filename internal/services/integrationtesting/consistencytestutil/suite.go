@@ -268,9 +268,7 @@ func ValidateLookupResources(t *testing.T, vctx ValidationContext) {
 
 								currentCursor = lastCursor
 
-								for _, resource := range foundResources {
-									resolvedResources[resource.ResourceObjectId] = resource
-								}
+								collectLookupResources(resolvedResources, foundResources)
 
 								if pageSize == 0 || len(foundResources) < int(pageSize) {
 									break
@@ -401,7 +399,9 @@ func ValidateLookupSubjects(t *testing.T, vctx ValidationContext) {
 									// For subjects found solely via wildcard, check that a wildcard instead exists in
 									// the result and that the subject is not excluded.
 									accessibility, _, ok := vctx.AccessibilitySet.AccessibilityAndPermissionshipFor(resource, assertionRel.Subject)
-									if !ok || accessibility == AccessibleViaWildcardOnly {
+									// Expansion can omit a computed userset even when LookupSubjects
+									// returns it directly. Only terminal subjects can match a wildcard.
+									if subjectType.Relation == tuple.Ellipsis && (!ok || accessibility == AccessibleViaWildcardOnly) {
 										resolvedSubjectsToCheck := resolvedSubjects
 
 										// If the assertion has caveat context, rerun LookupSubjects with the context to ensure the returned subject
@@ -572,18 +572,14 @@ func RunAssertions(t *testing.T, vctx ValidationContext) {
 							require.NoError(t, err)
 
 							resolvedDirectResourcesMap := map[string]*v1.LookupResourcesResponse{}
-							for _, resource := range resolvedDirectResources {
-								resolvedDirectResourcesMap[resource.ResourceObjectId] = resource
-							}
+							collectLookupResources(resolvedDirectResourcesMap, resolvedDirectResources)
 
 							// Ensure the assertion passes LookupResources without context, indirectly.
 							resolvedIndirectResources, _, err := vctx.ServiceTester.LookupResources(t.Context(), rel.Resource.RelationReference(), rel.Subject, vctx.Revision, nil, 0, nil)
 							require.NoError(t, err)
 
 							resolvedIndirectResourcesMap := map[string]*v1.LookupResourcesResponse{}
-							for _, resource := range resolvedIndirectResources {
-								resolvedIndirectResourcesMap[resource.ResourceObjectId] = resource
-							}
+							collectLookupResources(resolvedIndirectResourcesMap, resolvedIndirectResources)
 
 							// Check the assertion was returned for a direct (with context) lookup.
 							resolvedDirectResourceIds := slices.Collect(maps.Keys(resolvedDirectResourcesMap))
@@ -639,6 +635,14 @@ func RunAssertions(t *testing.T, vctx ValidationContext) {
 							default:
 								panic("unknown permissionship")
 							}
+
+							// Ensure LookupSubjects, run with the assertion's context, does not grant access to the subject
+							// of a false assertion, either concretely or via a wildcard that fails to exclude it.
+							if permissionship == v1.CheckPermissionResponse_PERMISSIONSHIP_NO_PERMISSION {
+								resolvedSubjects, err := vctx.ServiceTester.LookupSubjects(t.Context(), rel.Resource, rel.Subject.RelationReference(), vctx.Revision, assertion.CaveatContext)
+								require.NoError(t, err)
+								requireNotGrantedByLookupSubjects(t, resolvedSubjects, rel.Subject.ObjectID, assertion.RelationshipWithContextString)
+							}
 						})
 
 						// Run all assertions under bulk check and ensure they match as well.
@@ -653,6 +657,50 @@ func RunAssertions(t *testing.T, vctx ValidationContext) {
 			}
 		}
 	})
+}
+
+// collectLookupResources adds the found LookupResources results to dst, keyed by resource ID.
+// LookupResources does not guarantee unique results: the same resource may be returned more than
+// once with differing permissionship (e.g. once conditionally via a caveated path and once
+// unconditionally via another). An unconditional result is never overwritten by a conditional one.
+func collectLookupResources(dst map[string]*v1.LookupResourcesResponse, found []*v1.LookupResourcesResponse) {
+	for _, resource := range found {
+		if existing, ok := dst[resource.ResourceObjectId]; ok &&
+			existing.Permissionship == v1.LookupPermissionship_LOOKUP_PERMISSIONSHIP_HAS_PERMISSION {
+			continue
+		}
+		dst[resource.ResourceObjectId] = resource
+	}
+}
+
+// requireNotGrantedByLookupSubjects ensures that a LookupSubjects result does not grant access to the
+// given subject ID with full permission, either as a concrete subject or via an unconditional
+// wildcard that does not unconditionally exclude it.
+func requireNotGrantedByLookupSubjects(t *testing.T, resolvedSubjects map[string]*v1.LookupSubjectsResponse, subjectID string, assertionString string) {
+	t.Helper()
+
+	if resolvedSubject, ok := resolvedSubjects[subjectID]; ok {
+		require.NotEqual(t, v1.LookupPermissionship_LOOKUP_PERMISSIONSHIP_HAS_PERMISSION, resolvedSubject.Subject.Permissionship,
+			"found subject %s with permission in lookupsubjects response for false assertion `%s`", subjectID, assertionString)
+	}
+
+	wildcard, ok := resolvedSubjects[tuple.PublicWildcard]
+	if !ok || wildcard.Subject.Permissionship != v1.LookupPermissionship_LOOKUP_PERMISSIONSHIP_HAS_PERMISSION {
+		return
+	}
+
+	for _, excludedSubject := range wildcard.ExcludedSubjects {
+		if excludedSubject.SubjectObjectId != subjectID {
+			continue
+		}
+
+		require.Equal(t, v1.LookupPermissionship_LOOKUP_PERMISSIONSHIP_HAS_PERMISSION, excludedSubject.Permissionship,
+			"wildcard only conditionally excludes subject %s in lookupsubjects response for false assertion `%s`", subjectID, assertionString)
+		return
+	}
+
+	require.Failf(t, "wildcard grants access to subject of false assertion",
+		"unconditional wildcard does not exclude subject %s in lookupsubjects response for false assertion `%s`", subjectID, assertionString)
 }
 
 // ValidateReachableSubjectTypes validates that the reachable subject types are those expected.

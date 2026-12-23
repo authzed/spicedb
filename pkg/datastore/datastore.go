@@ -406,6 +406,11 @@ type SubjectsSelector struct {
 	// OptionalSubjectIds are the IDs of the subjects to find. If nil or empty, any subject ID will be allowed.
 	OptionalSubjectIds []string
 
+	// OptionalExcludedSubjectIds are the IDs of subjects to exclude. If nil or empty, no subject
+	// ID is excluded. Applied in addition to OptionalSubjectIds. Exclusion is a filter and does
+	// not narrow the index range a datastore scans.
+	OptionalExcludedSubjectIds []string
+
 	// RelationFilter is the filter to use for the relation(s) of the subjects. If neither field
 	// is set, any relation is allowed.
 	RelationFilter SubjectRelationFilter
@@ -418,6 +423,10 @@ func (ss SubjectsSelector) Test(subject tuple.ObjectAndRelation) bool {
 	}
 
 	if len(ss.OptionalSubjectIds) > 0 && !slices.Contains(ss.OptionalSubjectIds, subject.ObjectID) {
+		return false
+	}
+
+	if slices.Contains(ss.OptionalExcludedSubjectIds, subject.ObjectID) {
 		return false
 	}
 
@@ -999,6 +1008,32 @@ type CreatedRelationshipsReader interface {
 	// of the query, not at a snapshot, so it sees writes that the snapshot of a transaction open
 	// during the query does not.
 	RelationshipsCreatedAfter(revision Revision) (RelationshipQuerier, error)
+}
+
+// RevisionQuantizationProvider is implemented by datastores whose OptimizedRevision
+// rounds the current time down to a multiple of the quantization interval. The revisions
+// it can return are then known in advance, so callers can tell which one covers a given
+// revision without asking the datastore. Datastores that pick an existing transaction
+// instead (Postgres, MySQL) don't implement it. Use UnwrapAs to find it beneath proxies.
+type RevisionQuantizationProvider interface {
+	// RevisionQuantization returns nil if quantization is disabled.
+	RevisionQuantization() RevisionQuantization
+}
+
+// RevisionQuantization numbers the revisions OptimizedRevision can return.
+// The follower-read delay changes which one is current, never where they are.
+// The exception is a result with ValidFor 0, which can fall between boundaries:
+// memdb, for example, returns its head revision until its first write is older
+// than a boundary. Treat such a revision like any other.
+type RevisionQuantization interface {
+	// Boundary returns the k-th revision OptimizedRevision can return.
+	Boundary(k int64) Revision
+
+	// Window returns the k of the first boundary at or after rev:
+	// Boundary(k-1) < rev <= Boundary(k). ok is false if rev is not a
+	// revision of this datastore, such as NoRevision, or if either boundary
+	// is beyond the range of timestamps a revision can hold.
+	Window(rev Revision) (k int64, ok bool)
 }
 
 // UnwrapAs recursively attempts to unwrap the datastore into the specified type

@@ -1,0 +1,48 @@
+---
+schema: >-
+  use self
+
+  definition user {
+    relation settings: settings
+    relation blocked: user
+    permission as_participant = self & settings->can
+    permission eligible = self - blocked
+  }
+
+  definition role {
+    relation user_assignee: user
+  }
+
+  definition settings {
+    relation enabled: role
+    permission can = enabled->user_assignee
+  }
+
+  definition meeting {
+    relation participant: user
+    permission edit = participant->as_participant
+  }
+relationships: |
+  user:tom#settings@settings:s1
+  user:fred#settings@settings:s1
+  settings:s1#enabled@role:r1
+  role:r1#user_assignee@user:tom
+  meeting:m1#participant@user:tom
+  meeting:m2#participant@user:tom
+  meeting:m2#participant@user:fred
+  meeting:m3#participant@user:fred
+  user:fred#blocked@user:fred
+assertions:
+  assertTrue:
+    - "user:tom#as_participant@user:tom"
+    - "user:tom#eligible@user:tom"
+    - "meeting:m1#edit@user:tom"
+    - "meeting:m2#edit@user:tom"
+  assertFalse:
+    - "user:fred#as_participant@user:fred"
+    - "user:tom#as_participant@user:fred"
+    - "user:fred#eligible@user:fred"
+    - "user:tom#eligible@user:fred"
+    - "meeting:m2#edit@user:fred"
+    - "meeting:m3#edit@user:fred"
+    - "meeting:m3#edit@user:tom"

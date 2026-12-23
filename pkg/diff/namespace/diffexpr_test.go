@@ -19,6 +19,24 @@ func TestDiffExpressions(t *testing.T) {
 		expected string
 	}{
 		{
+			name:     "self unchanged in an exclusion",
+			existing: `viewer - self`,
+			updated:  `viewer - self`,
+			expected: "expression-unchanged\n",
+		},
+		{
+			name:     "replace nil with self",
+			existing: `nil`,
+			updated:  `self`,
+			expected: "children-changed\n\toperation-type-changed",
+		},
+		{
+			name:     "replace self with a relation",
+			existing: `self`,
+			updated:  `viewer`,
+			expected: "children-changed\n\toperation-type-changed",
+		},
+		{
 			name:     "no change",
 			existing: `viewer`,
 			updated:  `viewer`,
@@ -162,7 +180,9 @@ func opDiffToString(diff *OperationDiff) string {
 }
 
 func parseUsersetRewrite(s string) (*core.UsersetRewrite, error) {
-	schema := fmt.Sprintf(`definition resource {
+	schema := fmt.Sprintf(`use self
+
+	definition resource {
 		permission someperm = %s
 	}`, s)
 
