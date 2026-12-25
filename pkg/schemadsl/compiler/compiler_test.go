@@ -111,6 +111,19 @@ func TestCompile(t *testing.T) {
 			},
 		},
 		{
+			"unused partial with undefined type",
+			withTenantPrefix,
+			`
+use partial
+
+partial secret {
+	relation viewer: organization
+}
+`,
+			"could not lookup definition `sometenant/organization` for relation `viewer`",
+			[]SchemaDefinition{},
+		},
+		{
 			"more complex partial",
 			withTenantPrefix,
 			`
