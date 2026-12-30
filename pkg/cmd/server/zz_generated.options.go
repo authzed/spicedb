@@ -112,6 +112,7 @@ func (c *Config) ToOption() ConfigOption {
 		to.EnablePerformanceInsightMetrics = c.EnablePerformanceInsightMetrics
 		to.MismatchZedTokenBehavior = c.MismatchZedTokenBehavior
 		to.MetricsAPI = c.MetricsAPI
+		to.MetricsMode = c.MetricsMode
 		to.UnaryMiddlewareModification = c.UnaryMiddlewareModification
 		to.StreamingMiddlewareModification = c.StreamingMiddlewareModification
 		to.EnableMemoryProtectionMiddleware = c.EnableMemoryProtectionMiddleware
@@ -400,6 +401,11 @@ func (c *Config) DebugMap() map[string]any {
 		debugMap["MetricsAPI"] = dm.DebugMap()
 	} else {
 		debugMap["MetricsAPI"] = c.MetricsAPI
+	}
+	if c.MetricsMode == "" {
+		debugMap["MetricsMode"] = "(empty)"
+	} else {
+		debugMap["MetricsMode"] = c.MetricsMode
 	}
 	debugMap["EnableMemoryProtectionMiddleware"] = c.EnableMemoryProtectionMiddleware
 	debugMap["SilentlyDisableTelemetry"] = c.SilentlyDisableTelemetry
@@ -1013,6 +1019,13 @@ func WithMismatchZedTokenBehavior(mismatchZedTokenBehavior string) ConfigOption 
 func WithMetricsAPI(metricsAPI util.HTTPServerConfig) ConfigOption {
 	return func(c *Config) {
 		c.MetricsAPI = metricsAPI
+	}
+}
+
+// WithMetricsMode returns an option that can set MetricsMode on a Config
+func WithMetricsMode(metricsMode string) ConfigOption {
+	return func(c *Config) {
+		c.MetricsMode = metricsMode
 	}
 }
 
