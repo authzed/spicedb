@@ -8,9 +8,13 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
+	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"golang.org/x/term"
@@ -320,10 +324,70 @@ func parseResumeCursor(raw string) (options.Cursor, error) {
 // are always dropped. If the URI cannot be parsed, or carries no host (e.g.
 // the in-memory engine, or a malformed value best left to the datastore's
 // own error), only the engine name is shown -- never a raw or partially
-// redacted URI.
+// redacted URI. A MySQL DSN is read with the driver's parser, and only its
+// network, address, and database name are shown.
+//
+// Characters that are not printable are escaped, so that a decoded value such
+// as a database name cannot add lines to the prompt.
 func redactedTarget(engine, uri string) string {
+	return printable(connectionTarget(engine, uri))
+}
+
+// deletionTarget resolves the connection for the config and renders its target for
+// the confirmation prompt. A connection built from the granular connection flags is
+// described by the values it was built from, which the datastore package has checked
+// against what the driver will connect to. A supplied URI goes through redactedTarget.
+func deletionTarget(cfg *dscmd.Config) (string, error) {
+	uri, target, err := dscmd.ResolveConnection(cfg)
+	if err != nil {
+		return "", err
+	}
+	if target != "" {
+		return printable(fmt.Sprintf("%s (%s)", cfg.Engine, target)), nil
+	}
+	return redactedTarget(cfg.Engine, uri), nil
+}
+
+// printable returns value with everything that cannot be seen in a terminal written as
+// a Go escape sequence: control and formatting characters, spaces other than the ASCII
+// one, and bytes that are not UTF-8. Backslashes are doubled, so that no two values are
+// shown the same way.
+func printable(value string) string {
+	var escaped strings.Builder
+	for i, r := range value {
+		switch {
+		case r == '\\':
+			escaped.WriteString(`\\`)
+		case r == utf8.RuneError && !strings.HasPrefix(value[i:], string(utf8.RuneError)):
+			fmt.Fprintf(&escaped, `\x%02x`, value[i])
+		case unicode.IsPrint(r):
+			escaped.WriteRune(r)
+		default:
+			escaped.WriteString(strings.Trim(strconv.QuoteRune(r), "'"))
+		}
+	}
+	return escaped.String()
+}
+
+func connectionTarget(engine, uri string) (target string) {
 	if uri == "" {
 		return engine
+	}
+
+	// The MySQL driver panics on some DSN parameters instead of returning an error.
+	defer func() {
+		if recover() != nil {
+			target = engine
+		}
+	}()
+
+	// A MySQL DSN is not a URL, and read as one its password can land in the host.
+	if engine == dscmd.MySQLEngine {
+		parsed, err := mysqldriver.ParseDSN(uri)
+		if err != nil {
+			return engine
+		}
+		return fmt.Sprintf("%s (%s(%s)/%s)", engine, parsed.Net, parsed.Addr, parsed.DBName)
 	}
 
 	parsed, err := url.Parse(uri)
@@ -384,7 +448,10 @@ func executeDeleteRelationships(cmd *cobra.Command, cfg *dscmd.Config, flags *de
 	}
 
 	isTTY := term.IsTerminal(int(os.Stdin.Fd()))
-	target := redactedTarget(cfg.Engine, cfg.URI)
+	target, err := deletionTarget(cfg)
+	if err != nil {
+		return err
+	}
 	if err := confirmDeletion(os.Stdin, cmd.OutOrStdout(), target, describeFilter(filter), flags.skipConfirmation, isTTY); err != nil {
 		return err
 	}
