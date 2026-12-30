@@ -1,0 +1,14 @@
+---
+schema: |
+  use self
+
+  definition team {}
+
+  definition user {
+    relation delegate: user | team
+    permission manage_profile = self + delegate
+  }
+relationships: |
+  user:alice#delegate@user:bob
+  user:alice#delegate@team:eng
+  user:carol#delegate@user:alice

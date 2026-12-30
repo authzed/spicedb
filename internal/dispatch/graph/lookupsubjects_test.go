@@ -338,6 +338,31 @@ func TestLookupSubjectsOverSchema(t *testing.T) {
 		expected      []*v1.FoundSubject
 	}{
 		{
+			"self does not match another subject type",
+			`use self
+			definition user {}
+			definition group {
+				permission identity = self
+			}`,
+			nil,
+			ONR("group", "eng", "identity"),
+			RR("user", tuple.Ellipsis),
+			nil,
+		},
+		{
+			"self does not match a subject set",
+			`use self
+			definition user {}
+			definition group {
+				relation member: user
+				permission identity = self
+			}`,
+			nil,
+			ONR("group", "eng", "identity"),
+			RR("group", "member"),
+			nil,
+		},
+		{
 			"basic caveated",
 			`definition user {}
 		

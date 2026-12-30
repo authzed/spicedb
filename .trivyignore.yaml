@@ -1,0 +1,13 @@
+---
+vulnerabilities:
+  # grpc_health_probe v0.4.64 still ships x/net v0.62.0; fixed upstream by
+  # https://github.com/grpc-ecosystem/grpc-health-probe/pull/369. Remove once a
+  # probe release with x/net >= v0.64.0 is out.
+  - id: "CVE-2026-97044"
+    paths:
+      - "usr/local/bin/grpc_health_probe"
+    expired_at: 2027-01-31
+  - id: "CVE-2026-97047"
+    paths:
+      - "usr/local/bin/grpc_health_probe"
+    expired_at: 2027-01-31

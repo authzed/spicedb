@@ -131,3 +131,29 @@ func TestSubjectSetMapOverSameSubjectDifferentRelation(t *testing.T) {
 
 	require.ElementsMatch(t, []string{"folder1", "folder2"}, foundSubjectIDs.AsSlice())
 }
+
+func TestSubjectByTypeSetMapClonesNonMergedSets(t *testing.T) {
+	orig := NewSubjectByTypeSet()
+	err := orig.AddConcreteSubject(tuple.MustParseONR("document:foo#viewer"))
+	require.NoError(t, err)
+
+	mapped, err := orig.Map(func(rr *core.RelationReference) (*core.RelationReference, error) {
+		return rr, nil
+	})
+	require.NoError(t, err)
+
+	err = mapped.AddConcreteSubject(tuple.MustParseONR("document:bar#viewer"))
+	require.NoError(t, err)
+
+	origSet, ok := orig.SubjectSetForType(RR("document", "viewer"))
+	require.True(t, ok)
+	require.Len(t, origSet.AsSlice(), 1)
+	_, hasFoo := origSet.Get("foo")
+	_, hasBar := origSet.Get("bar")
+	require.True(t, hasFoo)
+	require.False(t, hasBar)
+
+	mappedSet, ok := mapped.SubjectSetForType(RR("document", "viewer"))
+	require.True(t, ok)
+	require.Len(t, mappedSet.AsSlice(), 2)
+}

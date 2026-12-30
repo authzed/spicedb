@@ -140,6 +140,10 @@ func CheckDepth(ctx context.Context, req DispatchableRequest) error {
 // AddResponseMetadata adds the metadata found in the incoming metadata to the existing
 // metadata, *modifying it in place*.
 func AddResponseMetadata(existing *v1.ResponseMeta, incoming *v1.ResponseMeta) {
+	if incoming == nil {
+		return
+	}
+
 	existing.DispatchCount += incoming.DispatchCount
 	existing.CachedDispatchCount += incoming.CachedDispatchCount
 	existing.DepthRequired = max(existing.DepthRequired, incoming.DepthRequired)

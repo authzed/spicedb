@@ -103,17 +103,23 @@ func IndexingHintForQueryShape(schema common.SchemaInformation, qs queryshape.Sh
 
 	default:
 		if optionalFilter != nil {
-			// If we have a filter, see if there's a forced index for it.
-			index, err := IndexForFilter(schema, *optionalFilter)
+			// If we have a filter, see if there's an index for it.
+			index, force, err := indexForFilter(*optionalFilter, indexesForSchema(schema))
 			if err != nil {
 				return nil, err
 			}
-			if index != nil {
-				return forcedIndex{*index}, nil
-			}
 
-			// No forced index for the filter.
-			return NoIndexingHint, nil
+			switch {
+			case index == nil:
+				return NoIndexingHint, nil
+			case force:
+				return forcedIndex{*index}, nil
+			default:
+				// Keep the sort order of the matching index, so that results and cursors are
+				// ordered the same as when the index is forced, but let CockroachDB choose
+				// the access path.
+				return sortOrderHint{index.PreferredSortOrder}, nil
+			}
 		}
 
 		return NoIndexingHint, nil
@@ -122,10 +128,18 @@ func IndexingHintForQueryShape(schema common.SchemaInformation, qs queryshape.Sh
 
 // IndexForFilter returns the index to use for a given relationships filter or nil if no index is forced.
 func IndexForFilter(schema common.SchemaInformation, filter datastore.RelationshipsFilter) (*common.IndexDefinition, error) {
-	indexesToCheck := crdbWithoutIntegrityIndexes
-	if schema.IntegrityEnabled {
-		indexesToCheck = crdbWithIntegrityIndexes
+	index, force, err := indexForFilter(filter, indexesForSchema(schema))
+	if err != nil || !force {
+		return nil, err
 	}
 
-	return forcedIndexForFilter(filter, indexesToCheck)
+	return index, nil
+}
+
+func indexesForSchema(schema common.SchemaInformation) []common.IndexDefinition {
+	if schema.IntegrityEnabled {
+		return crdbWithIntegrityIndexes
+	}
+
+	return crdbWithoutIntegrityIndexes
 }

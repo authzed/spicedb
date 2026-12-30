@@ -408,6 +408,7 @@ func (mdb *memdbDatastore) ReadWriteTx(
 		schemaHash := mdb.getCurrentSchemaHashNoLock()
 		snap := mdb.db.Snapshot()
 		mdb.revisions = append(mdb.revisions, snapshot{newRevision, schemaHash, snap})
+		mdb.trimExpiredRevisionsNoLock(nowRevision())
 		return newRevision, nil
 	}
 
@@ -474,4 +475,7 @@ func (mdb *memdbDatastore) checkNotClosed() error {
 	return nil
 }
 
-var _ datastore.Datastore = &memdbDatastore{}
+var (
+	_ datastore.Datastore                    = &memdbDatastore{}
+	_ datastore.RevisionQuantizationProvider = &memdbDatastore{}
+)

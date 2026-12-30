@@ -585,6 +585,18 @@ func TestRelationsEncounteredForResource(t *testing.T) {
 	}
 }
 
+func TestSelfEntrypoint(t *testing.T) {
+	target := rr("user", "identity")
+	entrypoint := ReachabilityEntrypoint{re: &core.ReachabilityEntrypoint{
+		Kind:           core.ReachabilityEntrypoint_SELF_ENTRYPOINT,
+		TargetRelation: target,
+	}}
+	relation, err := entrypoint.SelfRelation()
+	require.NoError(t, err)
+	require.Equal(t, target, relation)
+	require.Equal(t, "self-entrypoint: user#identity", entrypoint.MustDebugString())
+}
+
 func TestReachabilityGraph(t *testing.T) {
 	testCases := []struct {
 		name                                 string
@@ -594,6 +606,26 @@ func TestReachabilityGraph(t *testing.T) {
 		expectedFullEntrypointRelations      []rrtStruct
 		expectedOptimizedEntrypointRelations []rrtStruct
 	}{
+		{
+			"wildcard matches concrete subjects",
+			`definition user {
+				relation public: user:*
+			}`,
+			rr("user", "public"),
+			rr("user", tuple.Ellipsis),
+			[]rrtStruct{rrt("user", "public", true)},
+			[]rrtStruct{rrt("user", "public", true)},
+		},
+		{
+			"wildcard does not match a userset of the same type",
+			`definition user {
+				relation public: user:*
+			}`,
+			rr("user", "public"),
+			rr("user", "public"),
+			nil,
+			nil,
+		},
 		{
 			"single relation",
 			`definition user {}

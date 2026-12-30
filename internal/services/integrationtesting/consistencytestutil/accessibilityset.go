@@ -16,6 +16,8 @@ import (
 	"github.com/authzed/spicedb/pkg/datalayer"
 	"github.com/authzed/spicedb/pkg/datastore"
 	"github.com/authzed/spicedb/pkg/genutil/mapz"
+	graphutil "github.com/authzed/spicedb/pkg/graph"
+	core "github.com/authzed/spicedb/pkg/proto/core/v1"
 	dispatchv1 "github.com/authzed/spicedb/pkg/proto/dispatch/v1"
 	"github.com/authzed/spicedb/pkg/tuple"
 	"github.com/authzed/spicedb/pkg/validationfile"
@@ -79,6 +81,53 @@ type AccessibilitySet struct {
 	AccessibilityByRelationship map[string]Accessibility
 }
 
+// addSelfCandidates includes objects on either side of a relationship as both
+// resources and terminal subjects for types using self. Check still determines
+// membership, including under intersections and exclusions.
+func addSelfCandidates(t *testing.T, definitions []*core.NamespaceDefinition, resourcesByNamespace, subjectsByNamespace *mapz.MultiMap[string, tuple.ObjectAndRelation]) {
+	t.Helper()
+
+	for _, ns := range definitions {
+		for _, relation := range ns.Relation {
+			self, err := graphutil.WalkRewrite(relation.UsersetRewrite, func(child *core.SetOperation_Child) (any, error) {
+				if _, ok := child.ChildType.(*core.SetOperation_Child_XSelf); ok {
+					return true, nil
+				}
+				return nil, nil
+			})
+			require.NoError(t, err)
+			if self == nil {
+				continue
+			}
+
+			resources, _ := resourcesByNamespace.Get(ns.Name)
+			subjects, _ := subjectsByNamespace.Get(ns.Name)
+			resourceIDs := mapz.NewSet[string]()
+			terminalIDs := mapz.NewSet[string]()
+			for _, resource := range resources {
+				resourceIDs.Add(resource.ObjectID)
+			}
+			for _, subject := range subjects {
+				if subject.ObjectID == tuple.PublicWildcard {
+					continue
+				}
+				if subject.Relation == tuple.Ellipsis {
+					terminalIDs.Add(subject.ObjectID)
+				}
+				if resourceIDs.Add(subject.ObjectID) {
+					resourcesByNamespace.Add(ns.Name, subject.WithRelation(relation.Name))
+				}
+			}
+			for _, id := range resourceIDs.AsSlice() {
+				if !terminalIDs.Has(id) {
+					subjectsByNamespace.Add(ns.Name, tuple.ONR(ns.Name, id, tuple.Ellipsis))
+				}
+			}
+			break
+		}
+	}
+}
+
 // BuildAccessibilitySet builds and returns an accessibility set for the given consistency
 // cluster and data. Note that this function does *a lot* of checks, and should not be used
 // outside of testing.
@@ -100,12 +149,14 @@ func BuildAccessibilitySet(t *testing.T, ctx context.Context, populated *validat
 		}
 	}
 
+	addSelfCandidates(t, populated.NamespaceDefinitions, resourcesByNamespace, subjectsByNamespace)
+
 	// Run a *dispatched* check for each {resource+permission, defined subject} pair and
 	// record the results. Note that we use a dispatched check to ensure that we
 	// find caveated subjects. We then run a fully caveated-processed check on the
 	// caveated results to see if they are static.
 	//
-	// NOTE: We only conduct checks here for the *defined* subjects from the relationships,
+	// NOTE: We only conduct checks here for subjects identified above,
 	// rather than every possible subject, as the latter would make the consistency test suite
 	// VERY slow, due to the combinatorial size of all possible subjects.
 	headRevisionResult, err := ds.HeadRevision(ctx)

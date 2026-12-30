@@ -2111,3 +2111,80 @@ func newLocalDispatcherWithSchemaAndRels(t testing.TB, schema string, rels []tup
 
 	return ctx, cachingDispatcher, revision
 }
+
+// TestCheckWithCachingOverNestedExclusion ensures that a cached result for one permission
+// is not served for a permission with a different meaning over the same relations.
+func TestCheckWithCachingOverNestedExclusion(t *testing.T) {
+	const schemaText = `
+		definition user {}
+
+		definition document {
+			relation viewer: user
+			relation editor: user
+			relation banned: user
+
+			permission exclusion_of_union = viewer - (editor + banned)
+			permission intersection_with_union = viewer & (editor + banned)
+
+			permission exclusion_of_exclusion = viewer - (editor - banned)
+			permission intersection_then_exclusion = (viewer & editor) - banned
+		}
+	`
+
+	testCases := []struct {
+		name     string
+		checks   []string
+		expected []v1.ResourceCheckResult_Membership
+	}{
+		{
+			"exclusion of union then intersection with union",
+			[]string{"exclusion_of_union", "intersection_with_union"},
+			[]v1.ResourceCheckResult_Membership{v1.ResourceCheckResult_MEMBER, v1.ResourceCheckResult_NOT_MEMBER},
+		},
+		{
+			"intersection with union then exclusion of union",
+			[]string{"intersection_with_union", "exclusion_of_union"},
+			[]v1.ResourceCheckResult_Membership{v1.ResourceCheckResult_NOT_MEMBER, v1.ResourceCheckResult_MEMBER},
+		},
+		{
+			"exclusion of exclusion then intersection then exclusion",
+			[]string{"exclusion_of_exclusion", "intersection_then_exclusion"},
+			[]v1.ResourceCheckResult_Membership{v1.ResourceCheckResult_MEMBER, v1.ResourceCheckResult_NOT_MEMBER},
+		},
+		{
+			"intersection then exclusion then exclusion of exclusion",
+			[]string{"intersection_then_exclusion", "exclusion_of_exclusion"},
+			[]v1.ResourceCheckResult_Membership{v1.ResourceCheckResult_NOT_MEMBER, v1.ResourceCheckResult_MEMBER},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// tom is only a viewer.
+			ctx, dispatcher, revision := newLocalDispatcherWithSchemaAndRels(t, schemaText, []tuple.Relationship{
+				tuple.MustParse("document:somedoc#viewer@user:tom"),
+			})
+
+			for index, permission := range tc.checks {
+				resp, err := dispatcher.DispatchCheck(ctx, &v1.DispatchCheckRequest{
+					ResourceRelation: RR("document", permission).ToCoreRR(),
+					ResourceIds:      []string{"somedoc"},
+					Subject:          tuple.CoreONR("user", "tom", graph.Ellipsis),
+					ResultsSetting:   v1.DispatchCheckRequest_REQUIRE_ALL_RESULTS,
+					Metadata: &v1.ResolverMeta{
+						AtRevision:     revision.String(),
+						DepthRemaining: 50,
+						SchemaHash:     []byte(datalayer.NoSchemaHashForTesting),
+					},
+				})
+				require.NoError(t, err)
+
+				membership := v1.ResourceCheckResult_NOT_MEMBER
+				if result, ok := resp.ResultsByResourceId["somedoc"]; ok {
+					membership = result.Membership
+				}
+				require.Equal(t, tc.expected[index], membership, "unexpected result for permission %s", permission)
+			}
+		})
+	}
+}

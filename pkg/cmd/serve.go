@@ -186,7 +186,7 @@ func RegisterServeFlags(cmd *cobra.Command, config *server.Config) error {
 	experimentalFlags := nfs.FlagSet(BoldBlue("Experimental"))
 	// Flags for experimental features
 	experimentalFlags.StringSliceVar(&config.ExperimentalQueryPlan, "experimental-query-plan", nil, "comma-separated list of operations to route through the experimental query plan engine; valid values are `check`, `lr` (LookupResources), and `ls` (LookupSubjects)")
-	experimentalFlags.StringVar(&config.ExperimentalLookupResourcesVersion, "experimental-lookup-resources-version", "lr3", "the version of the lookup resources API to use: `lr3` (default) or empty to disable")
+	experimentalFlags.StringVar(&config.ExperimentalLookupResourcesVersion, "experimental-lookup-resources-version", "lr3", "the version of the lookup resources API to use: `lr3` (default) or empty to use LR2. LR2 and LR3 are not supported at the same time: every node of a cluster must use the same value, except for the brief window of a rollout that changes it")
 	experimentalFlags.BoolVar(&config.EnableRelationshipExpiration, "enable-experimental-relationship-expiration", true, "enables experimental support for relationship expiration")
 	if err := experimentalFlags.MarkHidden("enable-experimental-relationship-expiration"); err != nil {
 		return fmt.Errorf("failed to mark flag as hidden: %w", err)

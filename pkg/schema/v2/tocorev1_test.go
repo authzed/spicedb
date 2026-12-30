@@ -190,6 +190,7 @@ func TestAsCompiledSchemaRoundTrip(t *testing.T) {
 
 		definition user {
 			relation viewer: user
+			permission identity = self
 			permission view = viewer + self
 		}
 
@@ -256,6 +257,19 @@ func TestAsCompiledSchemaRoundTrip(t *testing.T) {
 	v2SchemaFromReconverted, err := BuildSchemaFromCompiledSchema(*compiled2)
 	require.NoError(t, err)
 	require.NotNil(t, v2SchemaFromReconverted)
+
+	user := v2SchemaFromReconverted.Definitions()["user"]
+	require.NotNil(t, user)
+	identity, ok := user.GetPermission("identity")
+	require.True(t, ok)
+	require.IsType(t, &SelfReference{}, identity.Operation())
+
+	view, ok := user.GetPermission("view")
+	require.True(t, ok)
+	union, ok := view.Operation().(*UnionOperation)
+	require.True(t, ok)
+	require.Len(t, union.Children(), 2)
+	require.IsType(t, &SelfReference{}, union.Children()[1])
 
 	// Verify both v2 schemas have the same number of definitions and caveats
 	require.Len(t, v2SchemaFromReconverted.Definitions(), len(v2Schema.Definitions()))

@@ -90,6 +90,7 @@ func TestRevisionSerDe(t *testing.T) {
 
 			parsed, err := parseRevisionProto(serialized)
 			require.NoError(err)
+			rev.decodedFromString = true
 			require.Equal(rev, parsed)
 		})
 	}
@@ -187,7 +188,7 @@ func TestCombinedRevisionParsing(t *testing.T) {
 				require.Error(err)
 			} else {
 				require.NoError(err)
-				require.Equal(postgresRevision{snapshot: tc.snapshot}, parsed)
+				require.Equal(tc.snapshot, parsed.(postgresRevision).snapshot)
 			}
 		})
 	}

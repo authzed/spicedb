@@ -255,6 +255,29 @@ func TestWalkOperation_RelationReference(t *testing.T) {
 	require.Equal(t, "viewer", visitor.relationReferences[0].RelationName())
 }
 
+type selfVisitor struct {
+	err error
+}
+
+func (v selfVisitor) VisitSelfReference(ref *SelfReference, refs []*SelfReference) ([]*SelfReference, error) {
+	return append(refs, ref), v.err
+}
+
+func TestWalkOperation_SelfReference(t *testing.T) {
+	ref := &SelfReference{}
+	op := &UnionOperation{children: []Operation{&NilReference{}, ref}}
+	for _, strategy := range []WalkStrategy{WalkPreOrder, WalkPostOrder} {
+		opts := NewWalkOptions().WithStrategy(strategy).MustBuild()
+		refs, err := WalkOperationWithOptions(op, selfVisitor{}, []*SelfReference{}, opts)
+		require.NoError(t, err)
+		require.Len(t, refs, 1)
+		require.Same(t, ref, refs[0])
+
+		_, err = WalkOperationWithOptions(op, selfVisitor{err: errTestError}, []*SelfReference{}, opts)
+		require.ErrorIs(t, err, errTestError)
+	}
+}
+
 func TestWalkOperation_NilReference(t *testing.T) {
 	op := &NilReference{}
 

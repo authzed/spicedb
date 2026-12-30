@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/authzed/spicedb/internal/datastore/memdb"
+	"github.com/authzed/spicedb/internal/dispatch"
 	"github.com/authzed/spicedb/internal/dispatch/graph"
 	"github.com/authzed/spicedb/internal/middleware/servicespecific"
 	caveattypes "github.com/authzed/spicedb/pkg/caveats/types"
@@ -32,6 +33,10 @@ type ServerConfig struct {
 	CaveatTypeSet                      *caveattypes.TypeSet
 	EnableExperimentalLookupResources3 bool
 	DataLayerOpts                      []datalayer.DataLayerOption
+
+	// Dispatcher, when non-nil, is used instead of a new local-only dispatcher. Servers given
+	// the same dispatcher share its caches. The server closes the dispatcher when it stops.
+	Dispatcher dispatch.Dispatcher
 
 	// MetricsRegistry, when non-nil, is the Prometheus registry the server's
 	// metrics are registered with, allowing tests to make assertions on them.
@@ -62,17 +67,21 @@ func NewTestServerWithConfigAndDatastore(t testing.TB, schemaPrefixRequired bool
 		lrver = "lr3"
 	}
 
-	params, err := graph.NewDefaultDispatcherParametersForTesting()
-	require.NoError(t, err)
-
-	params.TypeSet = cts
 	queryPlanMetadata := query.NewQueryPlanMetadata()
 	querySignals := signals.NewDefaultOwner()
-	params.QuerySignals = querySignals
-	params.QueryPlanMetadata = queryPlanMetadata
 
-	dispatcher, err := graph.NewLocalOnlyDispatcher(params)
-	require.NoError(t, err)
+	dispatcher := config.Dispatcher
+	if dispatcher == nil {
+		params, err := graph.NewDefaultDispatcherParametersForTesting()
+		require.NoError(t, err)
+
+		params.TypeSet = cts
+		params.QuerySignals = querySignals
+		params.QueryPlanMetadata = queryPlanMetadata
+
+		dispatcher, err = graph.NewLocalOnlyDispatcher(params)
+		require.NoError(t, err)
+	}
 
 	metricsRegistry := config.MetricsRegistry
 	if metricsRegistry == nil {

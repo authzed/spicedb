@@ -1,0 +1,25 @@
+---
+schema: |
+  use self
+
+  definition user {
+    relation delegate: user
+    permission sign = self + delegate
+  }
+
+  definition contract {
+    relation party: user
+    permission sign_for_all = party.all(sign)
+  }
+relationships: |
+  user:bob#delegate@user:alice
+  contract:shared#party@user:alice
+  contract:shared#party@user:bob
+  contract:single#party@user:bob
+assertions:
+  assertTrue:
+    - "contract:shared#sign_for_all@user:alice"
+    - "contract:single#sign_for_all@user:bob"
+    - "contract:single#sign_for_all@user:alice"
+  assertFalse:
+    - "contract:shared#sign_for_all@user:bob"

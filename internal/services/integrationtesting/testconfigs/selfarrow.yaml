@@ -1,0 +1,25 @@
+---
+schema: |
+  use self
+
+  definition user {
+    permission identity = self
+  }
+
+  definition document {
+    relation owner: user
+    permission edit = owner->identity
+  }
+relationships: |
+  document:first#owner@user:alice
+  document:second#owner@user:alice
+  document:second#owner@user:bob
+assertions:
+  assertTrue:
+    - "user:alice#identity@user:alice"
+    - "document:first#edit@user:alice"
+    - "document:second#edit@user:alice"
+    - "document:second#edit@user:bob"
+  assertFalse:
+    - "user:alice#identity@user:bob"
+    - "document:first#edit@user:bob"

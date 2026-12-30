@@ -7,6 +7,8 @@ import (
 
 	"github.com/authzed/spicedb/internal/datastore/common"
 	"github.com/authzed/spicedb/pkg/datastore"
+	"github.com/authzed/spicedb/pkg/datastore/options"
+	"github.com/authzed/spicedb/pkg/datastore/queryshape"
 )
 
 func TestParseIndexColumns(t *testing.T) {
@@ -539,6 +541,177 @@ func TestCheckIfMatchingIndex(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, test.expectedCount, result)
+		})
+	}
+}
+
+func TestIndexingHintForResourceIDFilters(t *testing.T) {
+	subjectWithRelation := datastore.SubjectsSelector{
+		OptionalSubjectType: "role",
+		RelationFilter:      datastore.SubjectRelationFilter{}.WithNonEllipsisRelation("member"),
+	}
+
+	tests := []struct {
+		name                  string
+		filter                datastore.RelationshipsFilter
+		expectedHint          common.IndexingHint
+		expectedWithIntegrity string
+	}{
+		{
+			name: "resource ID and subject relation without resource relation sets subject order without forcing an index",
+			filter: datastore.RelationshipsFilter{
+				OptionalResourceType:      "org",
+				OptionalResourceIds:       []string{"acme"},
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{subjectWithRelation},
+			},
+			expectedHint: sortOrderHint{options.BySubject},
+		},
+		{
+			name: "multiple resource IDs and subject relation without resource relation sets subject order without forcing an index",
+			filter: datastore.RelationshipsFilter{
+				OptionalResourceType:      "org",
+				OptionalResourceIds:       []string{"acme", "globex"},
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{subjectWithRelation},
+			},
+			expectedHint: sortOrderHint{options.BySubject},
+		},
+		{
+			name: "resource ID and ellipsis subject relation without resource relation sets subject order without forcing an index",
+			filter: datastore.RelationshipsFilter{
+				OptionalResourceType: "org",
+				OptionalResourceIds:  []string{"acme"},
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{
+					{
+						OptionalSubjectType: "user",
+						RelationFilter:      datastore.SubjectRelationFilter{}.WithEllipsisRelation(),
+					},
+				},
+			},
+			expectedHint: sortOrderHint{options.BySubject},
+		},
+		{
+			name: "resource ID and multiple subject relations without resource relation sets subject order without forcing an index",
+			filter: datastore.RelationshipsFilter{
+				OptionalResourceType: "org",
+				OptionalResourceIds:  []string{"acme"},
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{
+					subjectWithRelation,
+					{
+						OptionalSubjectType: "user",
+						RelationFilter:      datastore.SubjectRelationFilter{}.WithEllipsisRelation(),
+					},
+				},
+			},
+			expectedHint: sortOrderHint{options.BySubject},
+		},
+		{
+			name: "resource ID and subject type without resource relation",
+			filter: datastore.RelationshipsFilter{
+				OptionalResourceType: "org",
+				OptionalResourceIds:  []string{"acme"},
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{
+					{OptionalSubjectType: "role"},
+				},
+			},
+		},
+		{
+			name: "resource ID, resource relation and subject relation seeks the subject relation index through its primary key suffix",
+			filter: datastore.RelationshipsFilter{
+				OptionalResourceType:      "org",
+				OptionalResourceIds:       []string{"acme"},
+				OptionalResourceRelation:  "admin",
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{subjectWithRelation},
+			},
+			expectedHint: forcedIndex{IndexRelationshipBySubjectRelation},
+		},
+		{
+			name: "resource ID, resource relation and subject type",
+			filter: datastore.RelationshipsFilter{
+				OptionalResourceType:     "org",
+				OptionalResourceIds:      []string{"acme"},
+				OptionalResourceRelation: "admin",
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{
+					{OptionalSubjectType: "role"},
+				},
+			},
+			expectedHint:          forcedIndex{IndexPrimaryKey},
+			expectedWithIntegrity: IndexRelationshipWithIntegrity.Name,
+		},
+		{
+			name: "resource ID only",
+			filter: datastore.RelationshipsFilter{
+				OptionalResourceType: "org",
+				OptionalResourceIds:  []string{"acme"},
+			},
+			expectedHint:          forcedIndex{IndexPrimaryKey},
+			expectedWithIntegrity: IndexRelationshipWithIntegrity.Name,
+		},
+		{
+			name: "resource ID and subject ID with subject relation keeps the subject index",
+			filter: datastore.RelationshipsFilter{
+				OptionalResourceType: "org",
+				OptionalResourceIds:  []string{"acme"},
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{
+					{
+						OptionalSubjectType: "role",
+						OptionalSubjectIds:  []string{"admin"},
+						RelationFilter:      datastore.SubjectRelationFilter{}.WithNonEllipsisRelation("member"),
+					},
+				},
+			},
+			expectedHint: forcedIndex{IndexRelationshipBySubject},
+		},
+		{
+			name: "resource ID without resource type keeps the subject relation index",
+			filter: datastore.RelationshipsFilter{
+				OptionalResourceIds:       []string{"acme"},
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{subjectWithRelation},
+			},
+			expectedHint: forcedIndex{IndexRelationshipBySubjectRelation},
+		},
+		{
+			name: "resource ID prefix and subject relation keeps the subject relation index",
+			filter: datastore.RelationshipsFilter{
+				OptionalResourceType:      "org",
+				OptionalResourceIDPrefix:  "ac",
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{subjectWithRelation},
+			},
+			expectedHint: forcedIndex{IndexRelationshipBySubjectRelation},
+		},
+		{
+			name: "resource type and subject relation without resource ID keeps the subject relation index",
+			filter: datastore.RelationshipsFilter{
+				OptionalResourceType:      "org",
+				OptionalSubjectsSelectors: []datastore.SubjectsSelector{subjectWithRelation},
+			},
+			expectedHint: forcedIndex{IndexRelationshipBySubjectRelation},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			hint, err := IndexingHintForQueryShape(*Schema(common.ColumnOptimizationOptionNone, false, false), queryshape.Varying, &test.filter)
+			require.NoError(t, err)
+			require.Equal(t, test.expectedHint, hint)
+
+			index, err := IndexForFilter(*Schema(common.ColumnOptimizationOptionNone, false, false), test.filter)
+			require.NoError(t, err)
+			if forced, ok := test.expectedHint.(forcedIndex); ok {
+				require.NotNil(t, index)
+				require.Equal(t, forced.index.Name, index.Name)
+			} else {
+				require.Nil(t, index)
+			}
+
+			index, err = IndexForFilter(*Schema(common.ColumnOptimizationOptionNone, true, false), test.filter)
+			require.NoError(t, err)
+			if test.expectedWithIntegrity == "" {
+				require.Nil(t, index)
+				return
+			}
+
+			require.NotNil(t, index)
+			require.Equal(t, test.expectedWithIntegrity, index.Name)
 		})
 	}
 }

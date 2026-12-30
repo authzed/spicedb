@@ -30,7 +30,8 @@ func watchViaStoredSchema(
 	dsOpts := opts
 	dsOpts.Content = (opts.Content &^ datastore.WatchSchema) | datastore.WatchStoredSchema
 
-	dsUpdates, dsErrs := ds.Watch(ctx, afterRevision, dsOpts)
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	dsUpdates, dsErrs := ds.Watch(watchCtx, afterRevision, dsOpts)
 
 	updates := make(chan datastore.RevisionChanges, cap(dsUpdates))
 	errs := make(chan error, 1)
@@ -38,6 +39,7 @@ func watchViaStoredSchema(
 	go func() {
 		defer close(updates)
 		defer close(errs)
+		defer cancelWatch()
 
 		// Load the schema as of the starting revision now, rather than when the first change
 		// arrives, as the starting revision may have been garbage collected by then.
@@ -52,6 +54,9 @@ func watchViaStoredSchema(
 			select {
 			case update, ok := <-dsUpdates:
 				if !ok {
+					if dsErrs == nil {
+						return
+					}
 					// The datastore reports why the watch ended on its error channel.
 					select {
 					case err, ok := <-dsErrs:
@@ -68,8 +73,16 @@ func watchViaStoredSchema(
 					update.StoredSchemaChanged = false
 
 					// A datastore may deliver a change more than once. A write that was already
-					// compared must not be compared again, as it would be against a later schema.
-					if update.Revision.GreaterThan(previousRevision) {
+					// compared must not be compared again, as it would be against a later schema,
+					// so a write at or before the last one compared is skipped.
+					//
+					// That is not the same as comparing only writes after it. Postgres revisions
+					// are partially ordered: a schema write that started before the watch's
+					// starting revision was taken, and committed after, is concurrent with it.
+					// Neither is greater, yet the starting revision does not see the write. It
+					// cannot be a write already compared: schema writes all update the same row,
+					// so two of them never commit concurrently.
+					if !update.Revision.Equal(previousRevision) && !update.Revision.LessThan(previousRevision) {
 						current, err := readStoredSchemaForWatch(ctx, ds, update.Revision)
 						if err != nil {
 							errs <- watchErrorFor(ctx, err)
@@ -88,11 +101,25 @@ func watchViaStoredSchema(
 					}
 				}
 
-				select {
-				case updates <- update:
-				case <-ctx.Done():
-					errs <- datastore.NewWatchCanceledErr()
-					return
+			sendUpdate:
+				for {
+					select {
+					case updates <- update:
+						break sendUpdate
+					case err, ok := <-dsErrs:
+						if !ok {
+							// A clean close must not discard the update already read.
+							dsErrs = nil
+							continue
+						}
+						if err != nil {
+							errs <- err
+						}
+						return
+					case <-ctx.Done():
+						errs <- datastore.NewWatchCanceledErr()
+						return
+					}
 				}
 
 			case err, ok := <-dsErrs:

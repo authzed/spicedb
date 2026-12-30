@@ -1,0 +1,24 @@
+---
+schema: |
+  use self
+
+  caveat suspended(is_suspended bool) {
+    is_suspended
+  }
+
+  definition user {
+    relation suspension: user with suspended
+    permission manage_profile = self - suspension
+  }
+relationships: |
+  user:alice#suspension@user:alice[suspended]
+  user:bob#suspension@user:bob[suspended:{"is_suspended":true}]
+assertions:
+  assertCaveated:
+    - "user:alice#manage_profile@user:alice"
+  assertTrue:
+    - 'user:alice#manage_profile@user:alice with {"is_suspended": false}'
+  assertFalse:
+    - 'user:alice#manage_profile@user:alice with {"is_suspended": true}'
+    - "user:bob#manage_profile@user:bob"
+    - "user:alice#manage_profile@user:bob"

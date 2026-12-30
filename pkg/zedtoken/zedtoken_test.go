@@ -155,6 +155,25 @@ var decodeTests = []struct {
 		expectedStatus:    StatusMismatchedDatastoreID,
 		expectError:       false,
 	},
+	{ //nolint:gosec  // this is a test file and test logic
+		format:            "V1 ZedToken with an HLC revision and mismatched datastore unique ID",
+		token:             "GioKHjE2OTM1NDA5NDAzNzMwNDU3MjcuMDAwMDAwMDAwMRIINjM0OWFhZjI=",
+		datastoreUniqueID: "anotheruniqueid",
+		expectedRevision:  datastore.NoRevision,
+		expectedStatus:    StatusMismatchedDatastoreID,
+		expectError:       false,
+	},
+	{ //nolint:gosec  // this is a test file and test logic
+		format:            "V1 ZedToken with an HLC revision and matching datastore unique ID",
+		token:             "GioKHjE2OTM1NDA5NDAzNzMwNDU3MjcuMDAwMDAwMDAwMRIINjM0OWFhZjI=",
+		datastoreUniqueID: "6349aaf2-37cd-47b9-84e8-fe5fa6e2dead",
+		expectError:       true,
+	},
+	{ //nolint:gosec  // this is a test file and test logic
+		format:      "V1 ZedToken with an HLC revision and no datastore unique ID",
+		token:       "GiAKHjE2OTM1NDA5NDAzNzMwNDU3MjcuMDAwMDAwMDAwMQ==",
+		expectError: true,
+	},
 }
 
 func TestDecode(t *testing.T) {

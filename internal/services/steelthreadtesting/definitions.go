@@ -26,6 +26,53 @@ type stOperation func(parameters map[string]any, clients stClients) (any, error)
 
 var steelThreadTestCases = []steelThreadTestCase{
 	{
+		name:     "self and delegates",
+		datafile: "self.yaml",
+		operations: []steelThreadOperationCase{
+			{
+				name:          "lookup resources for alice",
+				operationName: "lookupResources",
+				arguments: map[string]any{
+					"resource_type":     "user",
+					"permission":        "manage_profile",
+					"subject_type":      "user",
+					"subject_object_id": "alice",
+				},
+			},
+			{
+				name:          "lookup resources for alice page size 1",
+				operationName: "cursoredLookupResources",
+				arguments: map[string]any{
+					"resource_type":     "user",
+					"permission":        "manage_profile",
+					"subject_type":      "user",
+					"subject_object_id": "alice",
+					"page_size":         1,
+				},
+			},
+			{
+				name:          "lookup user subjects for alice",
+				operationName: "lookupSubjects",
+				arguments: map[string]any{
+					"resource_type":      "user",
+					"resource_object_id": "alice",
+					"permission":         "manage_profile",
+					"subject_type":       "user",
+				},
+			},
+			{
+				name:          "lookup team subjects for alice",
+				operationName: "lookupSubjects",
+				arguments: map[string]any{
+					"resource_type":      "user",
+					"resource_object_id": "alice",
+					"permission":         "manage_profile",
+					"subject_type":       "team",
+				},
+			},
+		},
+	},
+	{
 		name:     "basic lookup subjects",
 		datafile: "basic-document.yaml",
 		operations: []steelThreadOperationCase{
