@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,6 +67,7 @@ func TestImporter(t *testing.T) {
 		{"diamond-shaped imports are fine", "diamond-shaped"},
 		{"multiple use directives are fine", "multiple-use-directives"},
 		{"many imports are correctly resolved", "many-imports"},
+		{"sibling import via dot dot stays within the source filesystem", "sibling-import"},
 	}
 
 	for _, test := range importerTests {
@@ -153,6 +155,73 @@ func TestEscapeAttemptCausesError(t *testing.T) {
 		SchemaString: inputSchema,
 	}, compiler.AllowUnprefixedObjectType(),
 		compiler.SourceFolder(sourceFolder))
+
+	require.ErrorContains(t, err, "must stay within")
+}
+
+func TestImportEscapingSourceFSRootCausesError(t *testing.T) {
+	t.Parallel()
+
+	fsys := fstest.MapFS{
+		"outside.zed": &fstest.MapFile{Data: []byte("definition user {}\n")},
+	}
+
+	_, err := compiler.Compile(compiler.InputSchema{
+		Source:       input.Source("root.zed"),
+		SchemaString: "use import\nimport \"../outside.zed\"\n",
+	}, compiler.AllowUnprefixedObjectType(), compiler.SourceFS(fsys))
+
+	require.ErrorContains(t, err, "must stay within")
+}
+
+func TestDeeplyNestedSiblingImportResolvesWithinSourceFS(t *testing.T) {
+	t.Parallel()
+
+	fsys := fstest.MapFS{
+		"shared.zed":   &fstest.MapFile{Data: []byte("definition user {}\n")},
+		"a/b/defs.zed": &fstest.MapFile{Data: []byte("use import\n\nimport \"../../shared.zed\"\n\ndefinition thing {\n  relation viewer: user\n}\n")},
+	}
+
+	compiled, err := compiler.Compile(compiler.InputSchema{
+		Source:       input.Source("root.zed"),
+		SchemaString: "use import\nimport \"a/b/defs.zed\"\n\ndefinition root {\n  relation thing: thing\n}\n",
+	}, compiler.AllowUnprefixedObjectType(), compiler.SourceFS(fsys))
+
+	require.NoError(t, err)
+	require.Len(t, compiled.OrderedDefinitions, 3)
+}
+
+func TestAbsoluteImportInsideSubdirectoryCausesError(t *testing.T) {
+	t.Parallel()
+
+	// The file at foo/bar/bar.zed is where path.Join("foo", "/bar/bar.zed")
+	// would silently resolve without the absolute-path rejection, so this
+	// fixture would compile successfully if the check were missing.
+	fsys := fstest.MapFS{
+		"foo/bar/bar.zed": &fstest.MapFile{Data: []byte("definition bar {}\n")},
+		"foo/foo.zed":     &fstest.MapFile{Data: []byte("use import\n\nimport \"/bar/bar.zed\"\n\ndefinition thing {\n  relation bar: bar\n}\n")},
+	}
+
+	_, err := compiler.Compile(compiler.InputSchema{
+		Source:       input.Source("root.zed"),
+		SchemaString: "use import\nimport \"foo/foo.zed\"\n\ndefinition root {\n  relation thing: thing\n}\n",
+	}, compiler.AllowUnprefixedObjectType(), compiler.SourceFS(fsys))
+
+	require.ErrorContains(t, err, "must be relative")
+	require.ErrorContains(t, err, "must stay within")
+}
+
+func TestDotImportCausesError(t *testing.T) {
+	t.Parallel()
+
+	fsys := fstest.MapFS{
+		"foo.zed": &fstest.MapFile{Data: []byte("use import\n\nimport \".\"\n\ndefinition thing {}\n")},
+	}
+
+	_, err := compiler.Compile(compiler.InputSchema{
+		Source:       input.Source("root.zed"),
+		SchemaString: "use import\nimport \"foo.zed\"\n\ndefinition root {\n  relation thing: thing\n}\n",
+	}, compiler.AllowUnprefixedObjectType(), compiler.SourceFS(fsys))
 
 	require.ErrorContains(t, err, "must stay within")
 }
