@@ -143,7 +143,7 @@ func TestNewDispatcher_WithProvidedRelationshipChunkCache(t *testing.T) {
 func TestNewDispatcher_WithUpstream(t *testing.T) {
 	options := []Option{
 		UpstreamAddr("localhost:0"),
-		GrpcPresharedKey("test-key"),
+		GrpcPresharedKeys("test-key"),
 		RemoteDispatchTimeout(5 * time.Second),
 		StartingPrimaryHedgingDelay(10 * time.Millisecond),
 		GrpcDialOpts(),
@@ -151,7 +151,7 @@ func TestNewDispatcher_WithUpstream(t *testing.T) {
 
 	opts := newOptions(options...)
 	require.Equal(t, "localhost:0", opts.upstreamAddr)
-	require.Equal(t, "test-key", opts.grpcPresharedKey)
+	require.Equal(t, []string{"test-key"}, opts.grpcPresharedKeys)
 	require.Equal(t, 5*time.Second, opts.remoteDispatchTimeout)
 	require.Equal(t, 10*time.Millisecond, opts.startingPrimaryHedgingDelay)
 	require.Empty(t, opts.grpcDialOpts)
@@ -168,7 +168,7 @@ func TestNewDispatcher_UpstreamCAPathMissing(t *testing.T) {
 	_, err := NewDispatcher(
 		UpstreamAddr("localhost:0"),
 		UpstreamCAPath("/nonexistent/path/to/ca.pem"),
-		GrpcPresharedKey("test-key"),
+		GrpcPresharedKeys("test-key"),
 	)
 	require.Error(t, err)
 }
@@ -178,7 +178,7 @@ func TestNewDispatcher_UpstreamCAPathMissing(t *testing.T) {
 func TestNewDispatcher_SecondaryInvalidHedgingDelay(t *testing.T) {
 	_, err := NewDispatcher(
 		UpstreamAddr("localhost:0"),
-		GrpcPresharedKey("test-key"),
+		GrpcPresharedKeys("test-key"),
 		SecondaryUpstreamAddrs(map[string]string{"sec": "localhost:1"}),
 		SecondaryMaximumPrimaryHedgingDelays(map[string]string{"sec": "not-a-duration"}),
 	)
@@ -191,7 +191,7 @@ func TestNewDispatcher_SecondaryInvalidHedgingDelay(t *testing.T) {
 func TestNewDispatcher_SecondaryNegativeHedgingDelay(t *testing.T) {
 	_, err := NewDispatcher(
 		UpstreamAddr("localhost:0"),
-		GrpcPresharedKey("test-key"),
+		GrpcPresharedKeys("test-key"),
 		SecondaryUpstreamAddrs(map[string]string{"sec": "localhost:1"}),
 		SecondaryMaximumPrimaryHedgingDelays(map[string]string{"sec": "0s"}),
 	)
@@ -204,7 +204,7 @@ func TestNewDispatcher_SecondaryNegativeHedgingDelay(t *testing.T) {
 func TestNewDispatcher_InvalidSecondaryDispatchExpr(t *testing.T) {
 	_, err := NewDispatcher(
 		UpstreamAddr("localhost:0"),
-		GrpcPresharedKey("test-key"),
+		GrpcPresharedKeys("test-key"),
 		SecondaryUpstreamExprs(map[string]string{"check": "not a valid CEL expression @#$"}),
 	)
 	require.Error(t, err)
@@ -216,7 +216,7 @@ func TestNewDispatcher_InvalidSecondaryDispatchExpr(t *testing.T) {
 func TestNewDispatcher_SecondaryStrategyExprs(t *testing.T) {
 	dispatcher, err := NewDispatcher(
 		UpstreamAddr("localhost:0"),
-		GrpcPresharedKey("test-key"),
+		GrpcPresharedKeys("test-key"),
 		SecondaryUpstreamAddrs(map[string]string{"sec": "localhost:1"}),
 		SecondaryUpstreamExprs(map[string]string{
 			"check":           "request.resource_relation.namespace == 'document' ? prefer_secondary(['sec'], duration('50ms')) : hedged(['sec'], duration('2ms'))",
@@ -241,7 +241,7 @@ func TestNewDispatcher_InvalidSecondaryStrategyExpr(t *testing.T) {
 		t.Run(expr, func(t *testing.T) {
 			_, err := NewDispatcher(
 				UpstreamAddr("localhost:0"),
-				GrpcPresharedKey("test-key"),
+				GrpcPresharedKeys("test-key"),
 				SecondaryUpstreamExprs(map[string]string{"check": expr}),
 			)
 			require.ErrorContains(t, err, "error parsing secondary dispatch expr")
@@ -259,7 +259,7 @@ func (testStrategy) NewPolicy(secondary.Race) secondary.Policy { return secondar
 func TestNewDispatcher_SecondaryStrategies(t *testing.T) {
 	options := []Option{
 		UpstreamAddr("localhost:0"),
-		GrpcPresharedKey("test-key"),
+		GrpcPresharedKeys("test-key"),
 		SecondaryUpstreamAddrs(map[string]string{"sec": "localhost:1"}),
 		SecondaryUpstreamExprs(map[string]string{"check": "registered(['sec'])"}),
 	}

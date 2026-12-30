@@ -1,12 +1,14 @@
 package combined
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/authzed/grpcutil"
 
@@ -33,7 +35,7 @@ type optionState struct {
 	metrics                                      dispatch.MetricsOptions
 	upstreamAddr                                 string
 	upstreamCAPath                               string
-	grpcPresharedKey                             string
+	grpcPresharedKeys                            []string
 	grpcDialOpts                                 []grpc.DialOption
 	cache                                        cache.Cache[keys.DispatchCacheKey, any]
 	concurrencyLimits                            graph.ConcurrencyLimits
@@ -120,11 +122,11 @@ func SecondaryMaximumPrimaryHedgingDelays(delays map[string]string) Option {
 	}
 }
 
-// GrpcPresharedKey sets the preshared key used to authenticate for optional
+// GrpcPresharedKeys sets the preshared keys used to authenticate for optional
 // cluster dispatching.
-func GrpcPresharedKey(key string) Option {
+func GrpcPresharedKeys(keys ...string) Option {
 	return func(state *optionState) {
-		state.grpcPresharedKey = key
+		state.grpcPresharedKeys = keys
 	}
 }
 
@@ -269,6 +271,26 @@ func NewDispatcher(options ...Option) (dispatch.Dispatcher, error) {
 		redispatch = singleflight.New(redispatch, &keys.CanonicalKeyHandler{})
 	} else {
 		// If an upstream is specified, create a cluster dispatcher.
+		// Older dispatch peers read only the first authorization value. gRPC sends call credentials before outgoing metadata.
+		var firstKey string
+		if len(opts.grpcPresharedKeys) > 0 {
+			firstKey = opts.grpcPresharedKeys[0]
+		}
+		if len(opts.grpcPresharedKeys) > 1 {
+			pairs := make([]string, 0, 2*(len(opts.grpcPresharedKeys)-1))
+			for _, key := range opts.grpcPresharedKeys[1:] {
+				pairs = append(pairs, "authorization", "Bearer "+key)
+			}
+			opts.grpcDialOpts = append(opts.grpcDialOpts,
+				grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, callOpts ...grpc.CallOption) error {
+					return invoke(metadata.AppendToOutgoingContext(ctx, pairs...), method, req, reply, cc, callOpts...)
+				}),
+				grpc.WithChainStreamInterceptor(func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, stream grpc.Streamer, callOpts ...grpc.CallOption) (grpc.ClientStream, error) {
+					return stream(metadata.AppendToOutgoingContext(ctx, pairs...), desc, cc, method, callOpts...)
+				}),
+			)
+		}
+
 		if opts.upstreamCAPath != "" {
 			// Read at handshake time so that rotating the CA on disk does not
 			// require restarting every node in the dispatch cluster.
@@ -278,9 +300,9 @@ func NewDispatcher(options ...Option) (dispatch.Dispatcher, error) {
 			}
 			creds := x509util.NewReloadingTLSCreds(caPool, &tls.Config{MinVersion: tls.VersionTLS12})
 			opts.grpcDialOpts = append(opts.grpcDialOpts, grpc.WithTransportCredentials(creds))
-			opts.grpcDialOpts = append(opts.grpcDialOpts, grpcutil.WithBearerToken(opts.grpcPresharedKey))
+			opts.grpcDialOpts = append(opts.grpcDialOpts, grpcutil.WithBearerToken(firstKey))
 		} else {
-			opts.grpcDialOpts = append(opts.grpcDialOpts, grpcutil.WithInsecureBearerToken(opts.grpcPresharedKey))
+			opts.grpcDialOpts = append(opts.grpcDialOpts, grpcutil.WithInsecureBearerToken(firstKey))
 			opts.grpcDialOpts = append(opts.grpcDialOpts, grpc.WithTransportCredentials(insecure.NewCredentials()))
 		}
 
