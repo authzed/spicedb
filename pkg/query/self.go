@@ -25,9 +25,7 @@ func init() {
 	})
 }
 
-// SelfIterator is an iterator that produces a synthetic relation for every
-// Resource in the subiterator that connects it to
-// streamed from the sub-iterator to a specified alias relation.
+// SelfIterator connects each resource of the declared type to itself as a concrete subject.
 type SelfIterator struct {
 	relation     string
 	canonicalKey CanonicalKey
@@ -46,11 +44,7 @@ func NewSelfIterator(relation string, typeName string) *SelfIterator {
 }
 
 func (s *SelfIterator) CheckImpl(ctx *Context, resource Object, subject ObjectAndRelation) (*Path, error) {
-	// NOTE: we assert that the subject and the object are the same and that
-	// both are ellipses because self is checking whether the subject and the object
-	// are the same, and a subject with a non-ellipsis relation can't semantically
-	// match the object.
-	if subject.Equals(resource.WithEllipses()) {
+	if resource.ObjectType == s.typeName && subject.Equals(resource.WithEllipses()) {
 		return &Path{
 			Resource: resource,
 			Relation: s.relation,
@@ -61,19 +55,21 @@ func (s *SelfIterator) CheckImpl(ctx *Context, resource Object, subject ObjectAn
 }
 
 func (s *SelfIterator) IterSubjectsImpl(ctx *Context, resource Object, filterSubjectType ObjectType) (PathSeq, error) {
+	if resource.ObjectType != s.typeName {
+		return EmptyPathSeq(), nil
+	}
+
 	return func(yield func(*Path, error) bool) {
 		yield(&Path{
 			Resource: resource,
 			Relation: s.relation,
-			// NOTE: this is WithEllipses() for the same reason as the comment above.
-			Subject: resource.WithEllipses(),
+			Subject:  resource.WithEllipses(),
 		}, nil)
 	}, nil
 }
 
 func (s *SelfIterator) IterResourcesImpl(ctx *Context, subject ObjectAndRelation, filterResourceType ObjectType) (PathSeq, error) {
-	// Only return a self-edge if the subject type matches the iterator's resource type
-	if s.typeName != subject.ObjectType {
+	if s.typeName != subject.ObjectType || subject.Relation != tuple.Ellipsis {
 		return EmptyPathSeq(), nil
 	}
 

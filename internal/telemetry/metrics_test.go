@@ -1,6 +1,8 @@
 package telemetry
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -8,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/authzed/spicedb/internal/datastore/dsfortesting"
+	"github.com/authzed/spicedb/pkg/datastore"
 )
 
 func TestCollect(t *testing.T) {
@@ -102,4 +105,24 @@ outer:
 	}
 
 	require.Equal(t, 4, descCount, "Expected four metric descriptions")
+}
+
+// noStatsDatastore returns an error from Statistics.
+type noStatsDatastore struct {
+	datastore.Datastore
+}
+
+func (noStatsDatastore) Statistics(context.Context) (datastore.Stats, error) {
+	return datastore.Stats{}, errors.New("statistics should not be called while registering telemetry")
+}
+
+func TestRegisterTelemetryCollectorDoesNotReadStatistics(t *testing.T) {
+	ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 100, 10*time.Hour, 10*time.Hour)
+	require.NoError(t, err)
+
+	_, err = SpiceDBClusterInfoCollector(t.Context(), "test", "memdb", noStatsDatastore{ds})
+	require.NoError(t, err)
+
+	_, err = RegisterTelemetryCollector("memdb", noStatsDatastore{ds})
+	require.NoError(t, err)
 }

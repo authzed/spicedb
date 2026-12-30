@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/authzed/spicedb/internal/datastore/common"
@@ -184,7 +185,9 @@ func RevisionSerializationTest(t *testing.T, tester DatastoreTester) {
 
 // GCProcessRunTest tests whether the custom GC process runs for the datastore.
 // For datastores that do not have custom GC processes, will no-op.
-// TODO: rewrite using synctest
+//
+// This cannot use synctest: the GC process talks to a real database server, and
+// a fake clock does not advance while a goroutine waits on the network.
 func GCProcessRunTest(t *testing.T, tester DatastoreTester) {
 	require := require.New(t)
 	ds, err := tester.New(t, DefaultRevisionParameters().
@@ -198,7 +201,8 @@ func GCProcessRunTest(t *testing.T, tester DatastoreTester) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	// Only here so a hung write fails the test instead of hanging it.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 
 	testCaveat := createCoreCaveat(t)
@@ -229,19 +233,26 @@ func GCProcessRunTest(t *testing.T, tester DatastoreTester) {
 		"GC was never run as expected")
 }
 
+const testGCWindow = 2 * time.Second
+
 // RevisionGCTest makes sure revision GC takes place, revisions out-side of the GC window
 // are invalid, and revisions inside the GC window are valid.
-// TODO: rewrite using synctest if possible
+//
+// This cannot use synctest: the suite runs against real database servers, and
+// the server's clock decides when a revision goes stale. A fake clock here would
+// make the sleeps return at once without moving the server's clock. Only memdb
+// keeps time in this process.
 func RevisionGCTest(t *testing.T, tester DatastoreTester) {
 	require := require.New(t)
-	gcWindow := 300 * time.Millisecond
 
 	// NOTE: we leave the background GC process disabled here and instead manually run it below.
 	ds, err := tester.New(t, DefaultRevisionParameters().
-		WithGCRetentionWindow(GCRetentionWindow(gcWindow)), 1)
+		WithGCRetentionWindow(GCRetentionWindow(testGCWindow)), 1)
 	require.NoError(err)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	// Only here so a hung call fails the test instead of hanging it, with room
+	// for the retries below.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 
 	testCaveat := createCoreCaveat(t)
@@ -255,27 +266,38 @@ func RevisionGCTest(t *testing.T, tester DatastoreTester) {
 	})
 	require.NoError(err)
 
-	previousRev, err := ds.ReadWriteTx(ctx, func(ctx context.Context, rwt datastore.ReadWriteTransaction) error {
-		return rwt.LegacyWriteNamespaces(ctx, testNamespace)
-	})
-	require.NoError(err)
+	// writeAndCheck writes and checks the revision of that write.
+	writeAndCheck := func() (datastore.Revision, error) {
+		rev, err := ds.ReadWriteTx(ctx, func(ctx context.Context, rwt datastore.ReadWriteTransaction) error {
+			return rwt.LegacyWriteNamespaces(ctx, testNamespace)
+		})
+		if err != nil {
+			return datastore.NoRevision, err
+		}
+		return rev, ds.CheckRevision(ctx, rev)
+	}
 
-	require.NoError(ds.CheckRevision(ctx, previousRev), "expected latest write revision to be within GC window")
+	// headAndCheck fetches the head revision and checks it.
+	headAndCheck := func() (datastore.Revision, error) {
+		head, err := ds.HeadRevision(ctx)
+		if err != nil {
+			return datastore.NoRevision, err
+		}
+		return head.Revision, ds.CheckRevision(ctx, head.Revision)
+	}
 
-	headResult, err := ds.HeadRevision(ctx)
-	require.NoError(err)
-	head := headResult.Revision
-	require.NoError(ds.CheckRevision(ctx, head), "expected head revision to be valid in GC Window")
+	previousRev := requireFreshRevision(t, writeAndCheck, "expected latest write revision to be within GC window")
+	requireFreshRevision(t, headAndCheck, "expected head revision to be valid in GC Window")
 
 	// Sleep to ensure we're past the GC window.
-	time.Sleep(gcWindow)
+	time.Sleep(testGCWindow)
 
 	gcable, ok := ds.(datastore.GarbageCollectableDatastore)
 	// NOTE: CRDB and Spanner both do garbage collection with row-level TTLs
 	if ok {
 		// Run garbage collection.
 		gcable.ResetGCCompleted()
-		err := datastore.RunGarbageCollection(ctx, gcable, gcWindow)
+		err := datastore.RunGarbageCollection(ctx, gcable, testGCWindow)
 		require.NoError(err)
 		require.True(gcable.HasGCRun(), "GC was never run as expected")
 	}
@@ -291,46 +313,75 @@ func RevisionGCTest(t *testing.T, tester DatastoreTester) {
 	// _, _, err = ds.SnapshotReader(head).LegacyReadNamespaceByName(ctx, "foo/bar")
 	// require.Error(err, "expected previously written schema to exist at out-of-GC window head")
 
-	// check freshly fetched head revision is valid after GC window elapsed
-	headResult, err = ds.HeadRevision(ctx)
-	require.NoError(err)
-	head = headResult.Revision
+	// A freshly fetched head revision is valid and readable, even after a GC
+	// window without writes elapsed. The retries must not write either, or they
+	// would hide a datastore that rejects its head once the last write is old.
+	requireFreshRevision(t, func() (datastore.Revision, error) {
+		head, err := headAndCheck()
+		if err != nil {
+			return head, err
+		}
+		reader := ds.SnapshotReader(head)
 
-	// assert that recent call to head revision is also valid, even after a GC window cycle without writes elapsed
-	require.NoError(ds.CheckRevision(ctx, head), "expected freshly obtained head revision to be valid")
+		// TODO: these reads are taking a significant amount of time on CRDB, on the order
+		// of 100ms for a row read. We need to ascertain whether this is a test artifact
+		// or a performance regression.
+		// check that we can read a caveat whose revision has been garbage collectged
+		if _, _, err := reader.LegacyReadCaveatByName(ctx, testCaveat.Name); err != nil {
+			return head, fmt.Errorf("expected previously written caveat should exist at head: %w", err)
+		}
 
-	// TODO: these reads are taking a significant amount of time on CRDB, on the order
-	// of 100ms for a row read. We need to ascertain whether this is a test artifact
-	// or a performance regression.
-	// check that we can read a caveat whose revision has been garbage collectged
-	_, _, err = ds.SnapshotReader(head).LegacyReadCaveatByName(ctx, testCaveat.Name)
-	require.NoError(err, "expected previously written caveat should exist at head")
+		// check that we can read the namespace which had its revision garbage collected
+		if _, _, err := reader.LegacyReadNamespaceByName(ctx, "foo/createdtxgc"); err != nil {
+			return head, fmt.Errorf("expected previously written namespace should exist at head: %w", err)
+		}
 
-	// check that we can read the namespace which had its revision garbage collected
-	_, _, err = ds.SnapshotReader(head).LegacyReadNamespaceByName(ctx, "foo/createdtxgc")
-	require.NoError(err, "expected previously written namespace should exist at head")
-
-	// state of the system is also consistent at a recent call to head
-	_, _, err = ds.SnapshotReader(head).LegacyReadNamespaceByName(ctx, "foo/bar")
-	require.NoError(err, "expected previously written schema to exist at head")
+		// state of the system is also consistent at a recent call to head
+		if _, _, err := reader.LegacyReadNamespaceByName(ctx, "foo/bar"); err != nil {
+			return head, fmt.Errorf("expected previously written schema to exist at head: %w", err)
+		}
+		return head, nil
+	}, "expected freshly obtained head revision to be valid")
 
 	// write happens, we get a new head revision
-	newerRev, err := ds.ReadWriteTx(ctx, func(ctx context.Context, rwt datastore.ReadWriteTransaction) error {
-		return rwt.LegacyWriteNamespaces(ctx, testNamespace)
-	})
-	require.NoError(err)
-	require.NoError(ds.CheckRevision(ctx, newerRev), "expected newer head revision to be within GC Window")
+	requireFreshRevision(t, writeAndCheck, "expected newer head revision to be within GC Window")
 	require.Error(ds.CheckRevision(ctx, previousRev), "expected revision head-1 to be outside GC Window")
+}
+
+const revisionAcquisitionDeadline = 30 * time.Second
+
+// requireFreshRevision calls obtain, which gets a new revision and uses it,
+// until the revision does not go stale in the process, and returns it.
+//
+// Any revision goes stale once the GC window passes, so on a loaded machine one
+// can age out between the call that returned it and the call that checks it.
+// That says nothing about the datastore, so obtain runs again with a new
+// revision. It retries on the stale error itself rather than on how long
+// obtain took: a datastore whose clock only advances on commit can move further
+// between two calls than the time between them. A datastore that rejects every
+// fresh revision still fails, and any other error fails at once.
+func requireFreshRevision(t *testing.T, obtain func() (datastore.Revision, error), msg string) datastore.Revision {
+	t.Helper()
+
+	for deadline := time.Now().Add(revisionAcquisitionDeadline); ; {
+		rev, err := obtain()
+		invalid, ok := errors.AsType[datastore.InvalidRevisionError](err)
+		if !ok || invalid.Reason() != datastore.RevisionStale || time.Now().After(deadline) {
+			require.NoError(t, err, msg)
+			return rev
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // QuantizedRevisionStaysReadableTest asserts that
 // OptimizedRevision never hands out a revision that CheckRevision would reject,
 // i.e. quantization must stay smaller than the GC retention window.
-// TODO: rewrite using synctest
+//
+// This cannot use synctest; see RevisionGCTest.
 func QuantizedRevisionStaysReadableTest(t *testing.T, tester DatastoreTester) {
 	const (
 		quantization = 1 * time.Second
-		gcWindow     = 2 * time.Second
 
 		// How far the sleeps below stay clear of a bucket boundary, instead of
 		// landing right on it. This test picks its timings from its own clock,
@@ -349,7 +400,7 @@ func QuantizedRevisionStaysReadableTest(t *testing.T, tester DatastoreTester) {
 
 	ds, err := tester.New(t, DefaultRevisionParameters().
 		WithQuantization(quantization).
-		WithGCRetentionWindow(GCRetentionWindow(gcWindow)), 1)
+		WithGCRetentionWindow(GCRetentionWindow(testGCWindow)), 1)
 	require.NoError(err)
 
 	// Only here so a hung call fails the test instead of hanging it, with room
@@ -384,8 +435,8 @@ func QuantizedRevisionStaysReadableTest(t *testing.T, tester DatastoreTester) {
 		// The write's revision was assigned somewhere inside that call, so it is
 		// at most this old once the check has run.
 		checkErr := ds.CheckRevision(ctx, writtenAt)
-		if elapsed := time.Since(started); checkErr != nil && elapsed >= gcWindow {
-			return rel, writtenAt, fmt.Sprintf("writing a relationship and checking its revision took %s, a whole %s GC window", elapsed, gcWindow)
+		if elapsed := time.Since(started); checkErr != nil && elapsed >= testGCWindow {
+			return rel, writtenAt, fmt.Sprintf("writing a relationship and checking its revision took %s, a whole %s GC window", elapsed, testGCWindow)
 		}
 		require.NoError(checkErr, "a revision that was just written must be readable")
 
@@ -403,8 +454,8 @@ func QuantizedRevisionStaysReadableTest(t *testing.T, tester DatastoreTester) {
 			// The advertised revision dates from the start of its bucket at the
 			// oldest, so it is at most a quantization plus this sample old.
 			checkErr := ds.CheckRevision(ctx, optimized.Revision)
-			if elapsed := time.Since(started); checkErr != nil && quantization+elapsed >= gcWindow {
-				return rel, writtenAt, fmt.Sprintf("reading the advertised revision and checking it took %s, which on top of the %s quantization reaches the %s GC window", elapsed, quantization, gcWindow)
+			if elapsed := time.Since(started); checkErr != nil && quantization+elapsed >= testGCWindow {
+				return rel, writtenAt, fmt.Sprintf("reading the advertised revision and checking it took %s, which on top of the %s quantization reaches the %s GC window", elapsed, quantization, testGCWindow)
 			}
 			require.NoError(checkErr,
 				"revision advertised at the end of the quantization window must still be within the GC window")
@@ -429,7 +480,7 @@ func QuantizedRevisionStaysReadableTest(t *testing.T, tester DatastoreTester) {
 	// Now age the write out of the retention window. The second write gives the
 	// datastores that read the oldest valid revision off the transaction log a
 	// newer transaction to compare against.
-	time.Sleep(gcWindow)
+	time.Sleep(testGCWindow)
 
 	_, err = common.WriteRelationships(ctx, ds, tuple.UpdateOperationTouch, rel)
 	require.NoError(err)
@@ -439,6 +490,47 @@ func QuantizedRevisionStaysReadableTest(t *testing.T, tester DatastoreTester) {
 	revisionErr := datastore.InvalidRevisionError{}
 	require.ErrorAs(ds.CheckRevision(ctx, writtenAt), &revisionErr)
 	require.Equal(datastore.RevisionStale, revisionErr.Reason())
+}
+
+// RevisionQuantizationBoundariesTest checks that OptimizedRevision returns a boundary of the
+// datastore's quantization, and that a written revision falls in the window of the first boundary at or
+// after it.
+func RevisionQuantizationBoundariesTest(t *testing.T, tester DatastoreTester) {
+	const quantization = 100 * time.Millisecond
+
+	ds, err := tester.New(t, DefaultRevisionParameters().WithQuantization(quantization), 1)
+	require.NoError(t, err)
+
+	provider := datastore.UnwrapAs[datastore.RevisionQuantizationProvider](ds)
+	if provider == nil {
+		t.Skip("datastore has no revision quantization")
+	}
+	q := provider.RevisionQuantization()
+	require.NotNil(t, q)
+
+	unquantized, err := tester.New(t, DefaultRevisionParameters(), 1)
+	require.NoError(t, err)
+	require.Nil(t, datastore.UnwrapAs[datastore.RevisionQuantizationProvider](unquantized).RevisionQuantization())
+
+	written := setupDatastore(t, ds)
+	writtenWindow, ok := q.Window(written)
+	require.True(t, ok)
+	require.True(t, q.Boundary(writtenWindow-1).LessThan(written))
+	require.False(t, written.GreaterThan(q.Boundary(writtenWindow)))
+
+	// memdb returns its head revision until its first write is older than a boundary, so wait for that.
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		optimized, err := ds.OptimizedRevision(t.Context())
+		require.NoError(c, err)
+
+		k, ok := q.Window(optimized.Revision)
+		require.True(c, ok)
+		require.True(c, q.Boundary(k).Equal(optimized.Revision), "optimized revision %s is not a quantization boundary %s", optimized.Revision, q.Boundary(k))
+		require.GreaterOrEqual(c, k, writtenWindow)
+	}, 10*time.Second, quantization/4)
+
+	_, ok = q.Window(datastore.NoRevision)
+	require.False(t, ok)
 }
 
 // nextQuantizationBoundary returns the start of the bucket after the one

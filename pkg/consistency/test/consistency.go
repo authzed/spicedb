@@ -110,6 +110,10 @@ func ConsistencyForEngine(t *testing.T, engineID string, tester dstest.Datastore
 		}
 	}
 
+	t.Run("fully-consistent-read-after-write", func(t *testing.T) {
+		fullyConsistentReadAfterWrite(t, newDatastore(t))
+	})
+
 	for _, filePath := range consistencyTestFiles {
 		t.Run(path.Base(filePath), func(t *testing.T) {
 			// Fixtures are independent: each gets its own datastore, and the test

@@ -2,12 +2,14 @@ package cursorediterator
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"strconv"
 
 	"github.com/authzed/ctxkey"
 
 	"github.com/authzed/spicedb/internal/taskrunner"
+	"github.com/authzed/spicedb/pkg/cursor"
 	"github.com/authzed/spicedb/pkg/spiceerrors"
 )
 
@@ -179,8 +181,8 @@ func CursoredParallelIterators[I any](
 		return YieldsError[ItemAndCursor[I]](err)
 	}
 
-	if currentStartingBranchIndex >= len(orderedIterators) {
-		return YieldsError[ItemAndCursor[I]](spiceerrors.MustBugf("invalid starting index %d for %d iterators", currentStartingBranchIndex, len(orderedIterators)))
+	if currentStartingBranchIndex < 0 || currentStartingBranchIndex >= len(orderedIterators) {
+		return YieldsError[ItemAndCursor[I]](cursor.NewInvalidCursorErr(errors.New("cursor branch index out of range")))
 	}
 
 	itersToRun := orderedIterators[currentStartingBranchIndex:]

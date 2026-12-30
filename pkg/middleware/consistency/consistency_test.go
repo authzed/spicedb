@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -476,6 +477,60 @@ func TestAtLeastAsFreshWithMismatchedTokenExpectFullConsistency(t *testing.T) {
 
 	require.True(head.Equal(rev))
 	ds.AssertExpectations(t)
+}
+
+func TestAtLeastAsFreshWithMismatchedTokenOfAnotherRevisionKind(t *testing.T) {
+	foreign := revisions.NewHLCForTime(time.Unix(1693540940, 0))
+
+	for _, tc := range []struct {
+		name        string
+		option      MismatchingTokenOption
+		expected    datastore.Revision
+		expectedErr string
+	}{
+		{name: "full consistency", option: TreatMismatchingTokensAsFullConsistency, expected: head},
+		{name: "min latency", option: TreatMismatchingTokensAsMinLatency, expected: optimized},
+		{name: "error", option: TreatMismatchingTokensAsError, expectedErr: "references a different datastore instance"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require := require.New(t)
+
+			ds := &proxy_test.MockDatastore{}
+			if tc.option == TreatMismatchingTokensAsFullConsistency {
+				ds.On("HeadRevision").Return(headWithHash, nil).Once()
+			}
+			ds.On("OptimizedRevision").Return(datastore.RevisionWithSchemaHashAndValidity{Revision: optimizedWithHash.Revision, SchemaHash: optimizedWithHash.SchemaHash}, nil).Once()
+			ds.On("RevisionFromString", foreign.String()).Return(datastore.NoRevision, errors.New("not a transaction ID")).Once()
+			dl := datalayer.NewDataLayer(ds)
+
+			updated := ContextWithHandle(t.Context())
+			updated = datalayer.ContextWithDataLayer(updated, dl)
+
+			// mint a token from another datastore instance whose revisions this one cannot parse.
+			ds.CurrentUniqueID = "foo"
+			zedToken, err := zedtoken.NewFromRevision(t.Context(), foreign, datalayer.NoSchemaHashInLegacyZedToken, dl)
+			require.NoError(err)
+
+			ds.CurrentUniqueID = "bar"
+			err = AddRevisionToContext(updated, &v1.LookupResourcesRequest{
+				Consistency: &v1.Consistency{
+					Requirement: &v1.Consistency_AtLeastAsFresh{
+						AtLeastAsFresh: zedToken,
+					},
+				},
+			}, dl, "somelabel", tc.option)
+			if tc.expectedErr != "" {
+				require.ErrorContains(err, tc.expectedErr)
+				return
+			}
+			require.NoError(err)
+
+			rev, _, _, err := RevisionFromContext(updated)
+			require.NoError(err)
+			require.True(tc.expected.Equal(rev))
+			ds.AssertExpectations(t)
+		})
+	}
 }
 
 func TestAddRevisionToContextAtExactSnapshotPropagatesSchemaHash(t *testing.T) {

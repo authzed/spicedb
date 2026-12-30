@@ -255,6 +255,9 @@ func (cd *Dispatcher) DispatchLookupResources2(req *v1.DispatchLookupResources2R
 		Ctx:    stream.Context(),
 		Processor: func(result *v1.DispatchLookupResources2Response) (*v1.DispatchLookupResources2Response, bool, error) {
 			adjustedResult := result.CloneVT()
+			if adjustedResult.Metadata == nil {
+				adjustedResult.Metadata = &v1.ResponseMeta{}
+			}
 			adjustedResult.Metadata.CachedDispatchCount = adjustedResult.Metadata.DispatchCount
 			adjustedResult.Metadata.DispatchCount = 0
 			adjustedResult.Metadata.DebugInfo = nil
@@ -379,6 +382,9 @@ func (cd *Dispatcher) DispatchLookupSubjects(req *v1.DispatchLookupSubjectsReque
 		Ctx:    stream.Context(),
 		Processor: func(result *v1.DispatchLookupSubjectsResponse) (*v1.DispatchLookupSubjectsResponse, bool, error) {
 			adjustedResult := result.CloneVT()
+			if adjustedResult.Metadata == nil {
+				adjustedResult.Metadata = &v1.ResponseMeta{}
+			}
 			adjustedResult.Metadata.CachedDispatchCount = adjustedResult.Metadata.DispatchCount
 			adjustedResult.Metadata.DispatchCount = 0
 			adjustedResult.Metadata.DebugInfo = nil

@@ -3,6 +3,7 @@ package namespace
 import (
 	"encoding/hex"
 	"hash/fnv"
+	"strings"
 
 	"github.com/dalzilio/rudd"
 
@@ -12,7 +13,28 @@ import (
 	"github.com/authzed/spicedb/pkg/spiceerrors"
 )
 
-const computedKeyPrefix = "%"
+// legacyComputedKeyPrefix is the prefix of every computed cache key, including those
+// computed by versions that built an incorrect expression for an exclusion whose
+// subtracted operand is a nested expression, such as `a - (b + c)`. Those versions gave
+// the same key to permissions with different meanings.
+const legacyComputedKeyPrefix = "%"
+
+// computedKeyPrefix is the prefix of the computed cache keys produced by this version.
+// It extends legacyComputedKeyPrefix so that keys stored in a schema by an affected
+// version can be told apart from the keys computed here.
+const computedKeyPrefix = legacyComputedKeyPrefix + "2:"
+
+// IsUsableCanonicalCacheKey returns whether a canonical cache key read from a stored
+// definition can be used for caching. A key computed by an affected version (see
+// legacyComputedKeyPrefix) cannot, as it may be shared by permissions with different
+// meanings; it remains stored until the definition is next annotated.
+func IsUsableCanonicalCacheKey(cacheKey string) bool {
+	if cacheKey == "" {
+		return false
+	}
+
+	return !strings.HasPrefix(cacheKey, legacyComputedKeyPrefix) || strings.HasPrefix(cacheKey, computedKeyPrefix)
+}
 
 // computeCanonicalCacheKeys computes a map from permission name to associated canonicalized
 // cache key for each non-aliased permission in the given type system's namespace.
@@ -103,21 +125,24 @@ func computeCanonicalCacheKeys(typeDef *schema.ValidatedDefinition, aliasMap map
 func convertRewriteToBdd(relation *core.Relation, bdd *rudd.BDD, rewrite *core.UsersetRewrite, varMap bddVarMap) (rudd.Node, error) {
 	switch rw := rewrite.RewriteOperation.(type) {
 	case *core.UsersetRewrite_Union:
-		return convertToBdd(relation, bdd, rw.Union, bdd.Or, func(childIndex int, varIndex int) rudd.Node {
-			return bdd.Ithvar(varIndex)
+		return convertToBdd(relation, bdd, rw.Union, bdd.Or, func(childIndex int, node rudd.Node) rudd.Node {
+			return node
 		}, varMap)
 
 	case *core.UsersetRewrite_Intersection:
-		return convertToBdd(relation, bdd, rw.Intersection, bdd.And, func(childIndex int, varIndex int) rudd.Node {
-			return bdd.Ithvar(varIndex)
+		return convertToBdd(relation, bdd, rw.Intersection, bdd.And, func(childIndex int, node rudd.Node) rudd.Node {
+			return node
 		}, varMap)
 
 	case *core.UsersetRewrite_Exclusion:
-		return convertToBdd(relation, bdd, rw.Exclusion, bdd.And, func(childIndex int, varIndex int) rudd.Node {
+		// An exclusion is its first child, intersected with the negation of every other
+		// child. The negation applies to the child as a whole, including when that child
+		// is a nested expression: `a - (b + c)` is `a AND NOT (b OR c)`.
+		return convertToBdd(relation, bdd, rw.Exclusion, bdd.And, func(childIndex int, node rudd.Node) rudd.Node {
 			if childIndex == 0 {
-				return bdd.Ithvar(varIndex)
+				return node
 			}
-			return bdd.NIthvar(varIndex)
+			return bdd.Not(node)
 		}, varMap)
 
 	default:
@@ -127,7 +152,9 @@ func convertRewriteToBdd(relation *core.Relation, bdd *rudd.BDD, rewrite *core.U
 
 type (
 	combiner func(n ...rudd.Node) rudd.Node
-	builder  func(childIndex int, varIndex int) rudd.Node
+	// builder returns the node to combine for the child found at the given index, given
+	// the node for that child's own expression.
+	builder func(childIndex int, node rudd.Node) rudd.Node
 )
 
 func convertToBdd(relation *core.Relation, bdd *rudd.BDD, so *core.SetOperation, combiner combiner, builder builder, varMap bddVarMap) (rudd.Node, error) {
@@ -143,7 +170,7 @@ func convertToBdd(relation *core.Relation, bdd *rudd.BDD, so *core.SetOperation,
 				return nil, err
 			}
 
-			values = append(values, builder(index, cuIndex))
+			values = append(values, builder(index, bdd.Ithvar(cuIndex)))
 
 		case *core.SetOperation_Child_UsersetRewrite:
 			node, err := convertRewriteToBdd(relation, bdd, child.UsersetRewrite, varMap)
@@ -151,7 +178,7 @@ func convertToBdd(relation *core.Relation, bdd *rudd.BDD, so *core.SetOperation,
 				return nil, err
 			}
 
-			values = append(values, node)
+			values = append(values, builder(index, node))
 
 		case *core.SetOperation_Child_TupleToUserset:
 			arrowIndex, err := varMap.GetArrow(child.TupleToUserset.Tupleset.Relation, child.TupleToUserset.ComputedUserset.Relation)
@@ -159,7 +186,7 @@ func convertToBdd(relation *core.Relation, bdd *rudd.BDD, so *core.SetOperation,
 				return nil, err
 			}
 
-			values = append(values, builder(index, arrowIndex))
+			values = append(values, builder(index, bdd.Ithvar(arrowIndex)))
 
 		case *core.SetOperation_Child_FunctionedTupleToUserset:
 			switch child.FunctionedTupleToUserset.Function {
@@ -169,7 +196,7 @@ func convertToBdd(relation *core.Relation, bdd *rudd.BDD, so *core.SetOperation,
 					return nil, err
 				}
 
-				values = append(values, builder(index, arrowIndex))
+				values = append(values, builder(index, bdd.Ithvar(arrowIndex)))
 
 			case core.FunctionedTupleToUserset_FUNCTION_ALL:
 				arrowIndex, err := varMap.GetIntersectionArrow(child.FunctionedTupleToUserset.Tupleset.Relation, child.FunctionedTupleToUserset.ComputedUserset.Relation)
@@ -177,17 +204,17 @@ func convertToBdd(relation *core.Relation, bdd *rudd.BDD, so *core.SetOperation,
 					return nil, err
 				}
 
-				values = append(values, builder(index, arrowIndex))
+				values = append(values, builder(index, bdd.Ithvar(arrowIndex)))
 
 			default:
 				return nil, spiceerrors.MustBugf("unknown function %v", child.FunctionedTupleToUserset.Function)
 			}
 
 		case *core.SetOperation_Child_XNil:
-			values = append(values, builder(index, varMap.Nil()))
+			values = append(values, builder(index, bdd.Ithvar(varMap.Nil())))
 
 		case *core.SetOperation_Child_XSelf:
-			values = append(values, builder(index, varMap.Self()))
+			values = append(values, builder(index, bdd.Ithvar(varMap.Self())))
 
 		default:
 			return nil, spiceerrors.MustBugf("unknown set operation child %T", child)

@@ -594,7 +594,9 @@ func (crr *CursoredLookupResources2) redispatchOrReport(
 							if err != nil {
 								return err
 							}
-							checkHints = append(checkHints, checkHint)
+							if checkHint != nil {
+								checkHints = append(checkHints, checkHint)
+							}
 						}
 
 						resultsByResourceID, checkMetadata, _, err := computed.ComputeBulkCheck(ctx, crr.dc, crr.caveatTypeSet, computed.CheckParameters{

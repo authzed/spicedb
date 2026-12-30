@@ -574,20 +574,13 @@ func (cl *ConcurrentLookupSubjects) lookupSetOperation(
 			continue
 
 		case *core.SetOperation_Child_XSelf:
-			// Return the current resource(s) as the found subject(s).
-			foundResources := map[string]*v1.FoundSubjects{}
-			for _, resourceID := range req.ResourceIds {
-				foundResources[resourceID] = &v1.FoundSubjects{
-					FoundSubjects: []*v1.FoundSubject{
-						{
-							SubjectId: resourceID,
-						},
-					},
-				}
+			// self denotes the resource object, never a subject set or another type.
+			if req.SubjectRelation.Namespace != req.ResourceRelation.Namespace || req.SubjectRelation.Relation != tuple.Ellipsis {
+				continue
 			}
 
 			err := stream.Publish(&v1.DispatchLookupSubjectsResponse{
-				FoundSubjectsByResourceId: foundResources,
+				FoundSubjectsByResourceId: subjectsForConcreteIds(req.ResourceIds),
 				Metadata:                  emptyMetadata,
 			})
 			if err != nil {

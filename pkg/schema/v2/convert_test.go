@@ -1182,7 +1182,7 @@ func TestConvertOperationParentPointers(t *testing.T) {
 						},
 					},
 				},
-				// Permission with _this (SelfReference) and nil
+				// Permission with _this, nil and self
 				{
 					Name: "special_refs",
 					UsersetRewrite: &corev1.UsersetRewrite{
@@ -1194,6 +1194,9 @@ func TestConvertOperationParentPointers(t *testing.T) {
 									},
 									{
 										ChildType: &corev1.SetOperation_Child_XNil{},
+									},
+									{
+										ChildType: &corev1.SetOperation_Child_XSelf{},
 									},
 								},
 							},
@@ -1345,14 +1348,17 @@ func TestConvertOperationParentPointers(t *testing.T) {
 		require.True(t, ok, "special_refs operation should be UnionOperation")
 
 		specialChildren := specialUnion.Children()
-		require.Len(t, specialChildren, 2, "special_refs union should have 2 children")
+		require.Len(t, specialChildren, 3)
 
-		// Check for SelfReference (from _this)
-		selfRef, ok := specialChildren[0].(*RelationReference)
-		require.True(t, ok, "First child should be RelationReference (converted from XThis)")
-		require.Equal(t, "_this", selfRef.RelationName(), "Should be _this reference")
-		require.NotNil(t, selfRef.Parent(), "SelfReference should have a parent")
-		require.Equal(t, specialUnion, selfRef.Parent(), "SelfReference's parent should be the union")
+		// The legacy _this relation is distinct from the self keyword.
+		thisRef, ok := specialChildren[0].(*RelationReference)
+		require.True(t, ok)
+		require.Equal(t, "_this", thisRef.RelationName())
+		require.Same(t, specialUnion, thisRef.Parent())
+
+		selfRef, ok := specialChildren[2].(*SelfReference)
+		require.True(t, ok)
+		require.Same(t, specialUnion, selfRef.Parent())
 
 		// Check for NilReference
 		nilRef, ok := specialChildren[1].(*NilReference)

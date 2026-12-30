@@ -26,7 +26,7 @@ func (pgd *pgDatastore) RelationshipsCreatedAfter(revisionRaw datastore.Revision
 		return nil, spiceerrors.MustBugf("unexpected revision type %T", revisionRaw)
 	}
 
-	queryFuncs := pgxcommon.QuerierFuncsFor(pgd.writePool)
+	queryFuncs := pgxcommon.QuerierFuncsFor(pgd.readPool)
 	executor := common.QueryRelationshipsExecutor{
 		Executor: pgxcommon.NewPGXQueryRelationshipsExecutor(queryFuncs, pgd),
 	}

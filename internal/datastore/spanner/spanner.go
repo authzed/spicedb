@@ -537,3 +537,9 @@ func convertToWriteConstraintError(err error) error {
 	}
 	return nil
 }
+
+var _ datastore.RevisionQuantizationProvider = (*spannerDatastore)(nil)
+
+func (sd *spannerDatastore) RevisionQuantization() datastore.RevisionQuantization {
+	return revisions.NewQuantization(revisions.TimestampRevision(0), sd.revisionQuantization)
+}

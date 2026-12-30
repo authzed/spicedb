@@ -173,7 +173,9 @@ func (c *CanonicalKeyHandler) CheckCacheKey(ctx context.Context, req *v1.Dispatc
 			return emptyDispatchCacheKey, err
 		}
 
-		if relation.CanonicalCacheKey != "" {
+		// A key stored by a version that computed colliding keys is skipped, and the
+		// relation's own name is used instead.
+		if namespace.IsUsableCanonicalCacheKey(relation.CanonicalCacheKey) {
 			return checkRequestToKeyWithCanonical(req, relation.CanonicalCacheKey)
 		}
 	}

@@ -12,11 +12,11 @@ import (
 // NewSingleflightDatastoreProxy creates a new Datastore proxy which
 // deduplicates calls to Datastore methods that can share results.
 func NewSingleflightDatastoreProxy(d datastore.Datastore) datastore.Datastore {
-	return &singleflightProxy{delegate: d}
+	return &singleflightProxy{delegate: d, headRev: headRevisionGroup{fetch: d.HeadRevision, timeout: defaultHeadRevisionTimeout}}
 }
 
 type singleflightProxy struct {
-	headRevGroup  singleflight.Group[string, datastore.RevisionWithSchemaHash]
+	headRev       headRevisionGroup
 	checkRevGroup singleflight.Group[string, string]
 	statsGroup    singleflight.Group[string, datastore.Stats]
 	delegate      datastore.Datastore
@@ -61,10 +61,8 @@ func (p *singleflightProxy) HeadRevision(ctx context.Context) (datastore.Revisio
 	ctx, span := tracer.Start(ctx, "singleflightProxy.HeadRevision")
 	defer span.End()
 
-	rev, _, err := p.headRevGroup.Do(ctx, "", func(ctx context.Context) (datastore.RevisionWithSchemaHash, error) {
-		return p.delegate.HeadRevision(ctx)
-	})
-	return rev, err
+	// HeadRevision does not use singleflight. See headRevisionGroup.
+	return p.headRev.do(ctx)
 }
 
 func (p *singleflightProxy) RevisionFromString(serialized string) (datastore.Revision, error) {

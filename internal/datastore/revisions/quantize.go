@@ -1,6 +1,7 @@
 package revisions
 
 import (
+	"math"
 	"time"
 
 	"github.com/authzed/spicedb/pkg/datastore"
@@ -16,15 +17,66 @@ import (
 // (Postgres, MySQL) compute validFor in their query and do not use this helper.
 func Quantize(now WithTimestampRevision, followerReadDelay, quantization time.Duration) (WithTimestampRevision, time.Duration) {
 	delayedNow := now.TimestampNanoSec() - followerReadDelay.Nanoseconds()
-	quantized := delayedNow
-	validForNanos := int64(0)
-	if quantization.Nanoseconds() > 0 {
-		afterLastQuantization := delayedNow % quantization.Nanoseconds()
-		quantized -= afterLastQuantization
-		validForNanos = quantization.Nanoseconds() - afterLastQuantization
+	interval := quantization.Nanoseconds()
+	if interval <= 0 {
+		return now.ConstructForTimestamp(delayedNow), 0
 	}
 
-	return now.ConstructForTimestamp(quantized), time.Duration(validForNanos) * time.Nanosecond
+	k := floorDiv(delayedNow, interval)
+	return now.ConstructForTimestamp(k * interval), time.Duration((k+1)*interval - delayedNow)
+}
+
+// NewQuantization returns the revisions Quantize rounds to, as revisions of type R.
+// It returns nil if quantization is disabled.
+func NewQuantization[R WithTimestampRevision](zero R, quantization time.Duration) datastore.RevisionQuantization {
+	if quantization.Nanoseconds() <= 0 {
+		return nil
+	}
+	return timestampQuantization[R]{zero: zero, interval: quantization.Nanoseconds()}
+}
+
+type timestampQuantization[R WithTimestampRevision] struct {
+	zero     R
+	interval int64
+}
+
+// Boundary computes the same revision Quantize returns for window k.
+func (q timestampQuantization[R]) Boundary(k int64) datastore.Revision {
+	return q.zero.ConstructForTimestamp(k * q.interval)
+}
+
+func (q timestampQuantization[R]) Window(rev datastore.Revision) (int64, bool) {
+	r, ok := rev.(R)
+	if !ok {
+		return 0, false
+	}
+
+	ts := r.TimestampNanoSec()
+	k := floorDiv(ts, q.interval)
+	// A revision whose timestamp is exactly on a boundary can still sort after it:
+	// an HLC revision with a non-zero logical clock does.
+	if ts%q.interval != 0 || rev.GreaterThan(q.Boundary(k)) {
+		k++
+	}
+
+	// Boundary(k-1) and Boundary(k) must not overflow. The second check also
+	// catches k++ wrapping to MinInt64.
+	if k > math.MaxInt64/q.interval || k <= math.MinInt64/q.interval {
+		return 0, false
+	}
+	return k, true
+}
+
+// floorDiv returns n/d rounded down, for d > 0. Go's / rounds toward zero, which
+// for a negative timestamp would pick the boundary above it instead of below.
+// The standard library has no integer floor division, and math.Floor loses
+// precision on nanosecond timestamps.
+func floorDiv(n, d int64) int64 {
+	q := n / d
+	if n%d < 0 {
+		q--
+	}
+	return q
 }
 
 // CheckGCWindow verifies that the given revision is within the datastore's

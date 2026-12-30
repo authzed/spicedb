@@ -104,6 +104,28 @@ func TestBuildCursoredDeleteQuerySubjectFilterUsesSubjectIndex(t *testing.T) {
 	require.Contains(t, sql, "FORCE_INDEX=ix_relation_tuple_by_subject,")
 }
 
+func TestBuildCursoredDeleteQueryResourceIDWithSubjectRelationUsesPrimaryKey(t *testing.T) {
+	limit := uint64(10)
+	sql, _, order, err := buildCursoredDeleteQuery(
+		testSchemaInfo(t),
+		&v1.RelationshipFilter{
+			ResourceType:       "org",
+			OptionalResourceId: "acme",
+			OptionalSubjectFilter: &v1.SubjectFilter{
+				SubjectType:      "role",
+				OptionalRelation: &v1.SubjectFilter_RelationFilter{Relation: "member"},
+			},
+		},
+		options.NewDeleteOptionsWithOptions(
+			options.WithDeleteLimit(&limit),
+			options.WithCursoredDelete(true),
+		),
+	)
+	require.NoError(t, err)
+	require.Equal(t, options.ByResource, order)
+	require.Contains(t, sql, "FORCE_INDEX=pk_relation_tuple,")
+}
+
 func TestBuildCursoredDeleteQueryRequiresLimit(t *testing.T) {
 	_, _, _, err := buildCursoredDeleteQuery(
 		testSchemaInfo(t),

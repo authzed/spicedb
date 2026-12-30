@@ -1706,6 +1706,30 @@ func TestUnionWildcardWithWildcard(t *testing.T) {
 				),
 			),
 		},
+		{
+			wc("1"),
+			cwc(caveatexpr("first")),
+
+			// {* - {1}} U {*[first]} => {* - {1[!first]}}
+			cwc(nil, csub("1", caveatInvert(caveatexpr("first")))),
+			cwc(nil, csub("1", caveatInvert(caveatexpr("first")))),
+		},
+		{
+			cwc(caveatexpr("first"), sub("1")),
+			cwc(caveatexpr("second")),
+
+			// {*[a] - {1}} U {*[b]} → {*[a || b] - {1[!b]}}
+			cwc(caveatOr(caveatexpr("first"), caveatexpr("second")), csub("1", caveatInvert(caveatexpr("second")))),
+			cwc(caveatOr(caveatexpr("first"), caveatexpr("second")), csub("1", caveatInvert(caveatexpr("second")))),
+		},
+		{
+			cwc(nil, csub("1", caveatexpr("c"))),
+			cwc(caveatexpr("first")),
+
+			// {* - {1[c]}} U {*[first]} => {* - {1[c && !first]}}
+			cwc(nil, csub("1", caveatAnd(caveatexpr("c"), caveatInvert(caveatexpr("first"))))),
+			cwc(nil, csub("1", caveatAnd(caveatexpr("c"), caveatInvert(caveatexpr("first"))))),
+		},
 	}
 
 	for _, tc := range tcs {

@@ -61,8 +61,12 @@ func (p *ctxProxy) CheckRevision(ctx context.Context, revision Revision) error {
 	return p.delegate.CheckRevision(context.WithoutCancel(ctx), revision)
 }
 
+// HeadRevision passes the context through unchanged, like OptimizedRevision.
+//
+// The singleflight proxy layered above this one makes the call with its own
+// context and time limit, not the context of a request.
 func (p *ctxProxy) HeadRevision(ctx context.Context) (RevisionWithSchemaHash, error) {
-	return p.delegate.HeadRevision(context.WithoutCancel(ctx))
+	return p.delegate.HeadRevision(ctx)
 }
 
 func (p *ctxProxy) RevisionFromString(serialized string) (Revision, error) {
