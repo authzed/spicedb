@@ -168,6 +168,102 @@ definition document {
 		"schema hash in WriteSchema token should match the hash observed by ReadSchema")
 }
 
+// readSchemaModes are the schema storage modes that the ReadSchema consistency test runs under.
+var readSchemaModes = []struct {
+	name string
+	mode datalayer.SchemaMode
+}{
+	{"read-legacy-write-legacy", datalayer.SchemaModeReadLegacyWriteLegacy},
+	{"read-legacy-write-both", datalayer.SchemaModeReadLegacyWriteBoth},
+	{"read-new-write-both", datalayer.SchemaModeReadNewWriteBoth},
+	{"read-new-write-new", datalayer.SchemaModeReadNewWriteNew},
+}
+
+const (
+	readSchemaFirst  = "definition document {\n\trelation viewer: user\n\tpermission view = viewer\n}\n\ndefinition user {}"
+	readSchemaSecond = "definition document {\n\trelation viewer: user\n\trelation editor: user\n\tpermission view = viewer + editor\n}\n\ndefinition user {}"
+)
+
+func atExactSnapshot(token *v1.ZedToken) *v1.Consistency {
+	return &v1.Consistency{Requirement: &v1.Consistency_AtExactSnapshot{AtExactSnapshot: token}}
+}
+
+func TestReadSchemaWithConsistency(t *testing.T) {
+	t.Cleanup(func() {
+		goleak.VerifyNone(t, testutil.GoLeakIgnores()...)
+	})
+
+	for _, sm := range readSchemaModes {
+		t.Run(sm.name, func(t *testing.T) {
+			config := testserver.DefaultTestServerConfig
+			config.DataLayerOpts = []datalayer.DataLayerOption{datalayer.WithSchemaMode(sm.mode)}
+			conn, _, emptyRevision := testserver.NewTestServerWithConfig(t, 0, memdb.DisableGC, true, config, tf.EmptyDatastore)
+			client := v1.NewSchemaServiceClient(conn)
+
+			first, err := client.WriteSchema(t.Context(), &v1.WriteSchemaRequest{Schema: readSchemaFirst})
+			require.NoError(t, err)
+
+			second, err := client.WriteSchema(t.Context(), &v1.WriteSchemaRequest{Schema: readSchemaSecond})
+			require.NoError(t, err)
+
+			testCases := []struct {
+				name           string
+				consistency    *v1.Consistency
+				expectedSchema string
+			}{
+				{
+					name:           "no consistency reads the latest schema",
+					consistency:    nil,
+					expectedSchema: readSchemaSecond,
+				},
+				{
+					name:           "fully consistent",
+					consistency:    &v1.Consistency{Requirement: &v1.Consistency_FullyConsistent{FullyConsistent: true}},
+					expectedSchema: readSchemaSecond,
+				},
+				{
+					name:           "at least as fresh as the second write",
+					consistency:    &v1.Consistency{Requirement: &v1.Consistency_AtLeastAsFresh{AtLeastAsFresh: second.WrittenAt}},
+					expectedSchema: readSchemaSecond,
+				},
+				{
+					name:           "at exact snapshot of the first write",
+					consistency:    atExactSnapshot(first.WrittenAt),
+					expectedSchema: readSchemaFirst,
+				},
+				{
+					name:           "at exact snapshot of the second write",
+					consistency:    atExactSnapshot(second.WrittenAt),
+					expectedSchema: readSchemaSecond,
+				},
+			}
+
+			for _, tc := range testCases {
+				t.Run(tc.name, func(t *testing.T) {
+					resp, err := client.ReadSchema(t.Context(), &v1.ReadSchemaRequest{Consistency: tc.consistency})
+					require.NoError(t, err)
+					require.Equal(t, tc.expectedSchema, resp.SchemaText)
+					require.NotNil(t, resp.ReadAt)
+					require.NotEmpty(t, resp.ReadAt.Token)
+				})
+			}
+
+			t.Run("at exact snapshot from before any schema was written", func(t *testing.T) {
+				beforeSchema := zedtoken.MustNewFromRevisionForTesting(emptyRevision, datalayer.NoSchemaHashInLegacyZedToken)
+				_, err := client.ReadSchema(t.Context(), &v1.ReadSchemaRequest{Consistency: atExactSnapshot(beforeSchema)})
+				grpcutil.RequireStatus(t, codes.NotFound, err)
+			})
+
+			t.Run("at exact snapshot of a malformed token", func(t *testing.T) {
+				_, err := client.ReadSchema(t.Context(), &v1.ReadSchemaRequest{
+					Consistency: atExactSnapshot(&v1.ZedToken{Token: "bad-token"}),
+				})
+				grpcutil.RequireStatus(t, codes.InvalidArgument, err)
+			})
+		})
+	}
+}
+
 func TestSchemaDeleteRelation(t *testing.T) {
 	t.Cleanup(func() {
 		goleak.VerifyNone(t, testutil.GoLeakIgnores()...)

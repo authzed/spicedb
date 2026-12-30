@@ -84,17 +84,25 @@ func (ss *schemaServer) rewriteError(ctx context.Context, err error) error {
 	return shared.RewriteError(ctx, err, nil)
 }
 
-func (ss *schemaServer) ReadSchema(ctx context.Context, _ *v1.ReadSchemaRequest) (*v1.ReadSchemaResponse, error) {
+func (ss *schemaServer) ReadSchema(ctx context.Context, in *v1.ReadSchemaRequest) (*v1.ReadSchemaResponse, error) {
 	perfinsights.SetInContext(ctx, perfinsights.NoLabels)
 
-	// Schema is always read from the head revision.
+	// Schema is read from the head revision unless the request specifies a consistency.
 	dl := datalayer.MustFromContext(ctx)
-	headRevision, headSchemaHash, err := dl.HeadRevision(ctx)
+
+	var atRevision datastore.Revision
+	var schemaHash datalayer.SchemaHash
+	var err error
+	if in.GetConsistency() != nil {
+		atRevision, schemaHash, _, err = consistency.RevisionFromContext(ctx)
+	} else {
+		atRevision, schemaHash, err = dl.HeadRevision(ctx)
+	}
 	if err != nil {
 		return nil, ss.rewriteError(ctx, err)
 	}
 
-	reader := dl.SnapshotReader(headRevision, headSchemaHash)
+	reader := dl.SnapshotReader(atRevision, schemaHash)
 
 	sr, err := reader.ReadSchema(ctx)
 	if err != nil {
@@ -110,7 +118,7 @@ func (ss *schemaServer) ReadSchema(ctx context.Context, _ *v1.ReadSchemaRequest)
 		DispatchCount: 1,
 	})
 
-	zedToken, err := zedtoken.NewFromRevision(ctx, headRevision, headSchemaHash, dl)
+	zedToken, err := zedtoken.NewFromRevision(ctx, atRevision, schemaHash, dl)
 	if err != nil {
 		return nil, ss.rewriteError(ctx, err)
 	}
