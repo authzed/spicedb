@@ -13,7 +13,7 @@ const (
 	// gcRunLock is the lock ID for the garbage collection run.
 	gcRunLock lockID = 1
 
-	// revisionHeartbeatLock is the lock ID for the leader that will generate the heartbeat revisions.
+	// revisionHeartbeatLock serializes the check and insert for one heartbeat tick.
 	revisionHeartbeatLock lockID = 2
 )
 

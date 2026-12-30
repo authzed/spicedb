@@ -5,7 +5,6 @@ import (
 	dbsql "database/sql"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"os"
 	"strconv"
 	"sync/atomic"
@@ -280,6 +279,9 @@ func newPostgresDatastore(
 		followerReadDelayNanos,
 	)
 
+	// Staggered ticks on different nodes must check the same window, even
+	// when revision quantization is shorter than the minimum tick interval.
+	heartbeatInterval := max(time.Second, config.revisionQuantization)
 	var revisionHeartbeatQuery string
 	if config.revisionHeartbeatEnabled {
 		revisionHeartbeatQuery = fmt.Sprintf(
@@ -287,7 +289,7 @@ func newPostgresDatastore(
 			schema.ColXID,
 			schema.TableTransaction,
 			schema.ColTimestamp,
-			quantizationPeriodNanos,
+			heartbeatInterval.Nanoseconds(),
 			schema.ColSnapshot,
 		)
 	}
@@ -334,7 +336,6 @@ func newPostgresDatastore(
 		inStrictReadMode:             config.readStrictMode,
 		filterMaximumIDCount:         config.filterMaximumIDCount,
 		schema:                       *schema.Schema(config.columnOptimizationOption, false),
-		quantizationPeriodNanos:      quantizationPeriodNanos,
 		isolationLevel:               isolationLevel,
 	}
 
@@ -359,7 +360,7 @@ func newPostgresDatastore(
 		datastore.workerGroup, datastore.workerCtx = errgroup.WithContext(datastore.workerCtx)
 		if config.revisionHeartbeatEnabled {
 			datastore.workerGroup.Go(func() error {
-				return datastore.startRevisionHeartbeat(datastore.workerCtx)
+				return datastore.startRevisionHeartbeat(datastore.workerCtx, heartbeatInterval)
 			})
 		}
 
@@ -409,13 +410,12 @@ type pgDatastore struct {
 	credentialsProvider datastore.CredentialsProvider
 	uniqueID            atomic.Pointer[string]
 
-	workerGroup             *errgroup.Group
-	workerCtx               context.Context
-	cancelGc                context.CancelFunc
-	gcHasRun                atomic.Bool
-	filterMaximumIDCount    uint16
-	quantizationPeriodNanos int64
-	isolationLevel          pgx.TxIsoLevel
+	workerGroup          *errgroup.Group
+	workerCtx            context.Context
+	cancelGc             context.CancelFunc
+	gcHasRun             atomic.Bool
+	filterMaximumIDCount uint16
+	isolationLevel       pgx.TxIsoLevel
 }
 
 func (pgd *pgDatastore) MetricsID() (string, error) {
@@ -749,57 +749,40 @@ func (pgd *pgDatastore) OfflineFeatures() (*datastore.Features, error) {
 	}, nil
 }
 
-const defaultMaxHeartbeatLeaderJitterPercent = 10
-
-func (pgd *pgDatastore) startRevisionHeartbeat(ctx context.Context) error {
-	heartbeatDuration := max(time.Second, time.Nanosecond*time.Duration(pgd.quantizationPeriodNanos))
-	log.Info().Stringer("interval", heartbeatDuration).Msg("starting revision heartbeat")
-	tick := time.NewTicker(heartbeatDuration)
-
-	conn, err := pgd.writePool.Acquire(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Release()
-
-	// Leader election. Continue trying to acquire in case the current leader died.
-	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-
-		ok, err := pgd.tryAcquireLock(ctx, conn, revisionHeartbeatLock)
-		if err != nil {
-			log.Warn().Err(err).Msg("failed to acquire revision heartbeat lock")
-		}
-
-		if ok {
-			break
-		}
-
-		jitter := time.Duration(float64(heartbeatDuration) * rand.Float64() * defaultMaxHeartbeatLeaderJitterPercent / 100) // nolint:gosec
-		time.Sleep(heartbeatDuration + jitter)
-	}
-
-	defer func() {
-		if err := pgd.releaseLock(ctx, conn, revisionHeartbeatLock); err != nil && !errors.Is(err, context.Canceled) {
-			log.Warn().Err(err).Msg("failed to release revision heartbeat lock")
-		}
-	}()
-
-	log.Info().Stringer("interval", heartbeatDuration).Msg("got elected revision heartbeat leader, starting")
+func (pgd *pgDatastore) startRevisionHeartbeat(ctx context.Context, interval time.Duration) error {
+	log.Info().Stringer("interval", interval).Msg("starting revision heartbeat")
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-tick.C:
-			_, err := pgd.writePool.Exec(ctx, pgd.revisionHeartbeatQuery)
-			if err != nil {
+			if err := pgd.writeRevisionHeartbeat(ctx); err != nil && ctx.Err() == nil {
 				log.Warn().Err(err).Msg("failed to write heartbeat revision")
 			}
 		}
 	}
+}
+
+func (pgd *pgDatastore) writeRevisionHeartbeat(ctx context.Context) error {
+	// A transaction pooler can hand the same backend to another node between
+	// ticks. Take the lock and write on that backend in one transaction.
+	return pgx.BeginTxFunc(ctx, pgd.writePool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		var acquired bool
+		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", revisionHeartbeatLock).Scan(&acquired); err != nil {
+			return fmt.Errorf("failed to acquire revision heartbeat lock: %w", err)
+		}
+		if !acquired {
+			return nil
+		}
+
+		// At READ COMMITTED this separate statement sees any heartbeat
+		// committed by the previous lock holder before we acquired the lock.
+		_, err := tx.Exec(ctx, pgd.revisionHeartbeatQuery)
+		return err
+	})
 }
 
 func buildLivingObjectFilterForRevision(revision postgresRevision) queryFilterer {

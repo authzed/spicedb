@@ -274,6 +274,16 @@ func testPostgresDatastore(t *testing.T, config postgresTestConfig) {
 				MigrationPhase(config.migrationPhase),
 			))
 
+			t.Run("RevisionHeartbeatContention", createDatastoreTest(
+				b,
+				RevisionHeartbeatContentionTest,
+				// Drive the ticks manually while another transaction holds the lock.
+				RevisionQuantization(time.Hour),
+				GCInterval(disableBackgroundGC),
+				MigrationPhase(config.migrationPhase),
+				WithRevisionHeartbeat(true),
+			))
+
 			t.Run("TestContinuousCheckpointTest", createDatastoreTest(
 				b,
 				ContinuousCheckpointTest,
@@ -2099,6 +2109,30 @@ func RepairTransactionsTest(t *testing.T, ds datastore.Datastore) {
 	err = pds.writePool.QueryRow(t.Context(), queryCurrentTransactionID).Scan(&currentMaximumID)
 	require.NoError(t, err)
 	require.Greater(t, currentMaximumID, 12345)
+}
+
+func RevisionHeartbeatContentionTest(t *testing.T, ds datastore.Datastore) {
+	pds := ds.(*pgDatastore)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	count := func() int {
+		var rows int
+		require.NoError(t, pds.readPool.QueryRow(ctx, "SELECT count(*) FROM "+schema.TableTransaction).Scan(&rows))
+		return rows
+	}
+
+	initial := count()
+	err := pgx.BeginFunc(ctx, pds.writePool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", revisionHeartbeatLock)
+		require.NoError(t, err)
+		require.NoError(t, pds.writeRevisionHeartbeat(ctx))
+		require.Equal(t, initial, count())
+		return nil
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, pds.writeRevisionHeartbeat(ctx))
+	require.Equal(t, initial+1, count())
 }
 
 func LockingTest(t *testing.T, ds datastore.Datastore, ds2 datastore.Datastore) {

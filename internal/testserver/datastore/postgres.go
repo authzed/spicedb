@@ -54,11 +54,19 @@ func RunPostgresForTestingWithCommitTimestamps(t testing.TB, withCommitTimestamp
 
 	if enablePgbouncer {
 		// if we are running with pgbouncer enabled then set it up
-		builder.runPgbouncerForTesting(t, pgVersion, withCommitTimestamps, opts...)
+		builder.runPgbouncerForTesting(t, pgVersion, withCommitTimestamps, nil, opts...)
 	} else {
 		builder.runPostgresForTesting(t, pgVersion, withCommitTimestamps, opts...)
 	}
 
+	return builder
+}
+
+// RunPostgresWithPgBouncerForTesting configures PgBouncer independently of the Postgres container.
+func RunPostgresWithPgBouncerForTesting(t testing.TB, pgVersion string, env map[string]string) RunningEngineForTest {
+	t.Helper()
+	builder := &postgresTester{}
+	builder.runPgbouncerForTesting(t, pgVersion, true, env)
 	return builder
 }
 
@@ -156,7 +164,7 @@ func (b *postgresTester) NewDatastore(t testing.TB, initFunc InitFunc) datastore
 
 // runPgbouncerForTesting stands up the network, the postgres container, and the pgbouncer container
 // for a test run.
-func (b *postgresTester) runPgbouncerForTesting(t testing.TB, pgVersion string, withCommitTimestamps bool, opts ...testcontainers.ContainerCustomizer) {
+func (b *postgresTester) runPgbouncerForTesting(t testing.TB, pgVersion string, withCommitTimestamps bool, pgbouncerEnv map[string]string, opts ...testcontainers.ContainerCustomizer) {
 	t.Helper()
 	ctx := t.Context()
 
@@ -216,6 +224,7 @@ func (b *postgresTester) runPgbouncerForTesting(t testing.TB, pgVersion string, 
 			"SERVER_IDLE_TIMEOUT": "10", // close idle conns after 10s
 			"AUTODB_IDLE_TIMEOUT": "60", // reap unused wildcard-db pools after 60s instead of 60min
 		}),
+		testcontainers.WithEnv(pgbouncerEnv),
 		// pgbouncer needs one fd per client conn plus one per server conn;
 		// docker's default soft limit of 1024 starves it partway through a
 		// suite run (it warns "max expected fd use: 3012" at startup).
