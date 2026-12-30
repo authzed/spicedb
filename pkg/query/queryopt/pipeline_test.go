@@ -82,3 +82,37 @@ func TestUnknownDeclarationsRejectedAtConstruction(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+// Explain must surface both kinds of dependency edge: an optimizer's own
+// declared After, and an implicit edge created because it requires or may
+// consume a hint kind another pass produces. Order must place the dependency
+// before the dependent pass in both cases.
+func TestExplainReportsExplicitAndImplicitDeps(t *testing.T) {
+	a, b, c := nop("a"), nop("b"), nop("c")
+	b.After = []string{"a"}
+
+	c.ProducesHints = []planhint.Kind{planhint.BranchOrderKind}
+	b.OptionalHints = []planhint.Kind{planhint.BranchOrderKind}
+
+	p, err := queryopt.NewPipeline([]optimization.Optimizer{a, b, c})
+	require.NoError(t, err)
+
+	order := p.Order()
+	rank := map[string]int{}
+	for i, name := range order {
+		rank[name] = i
+	}
+	require.Less(t, rank["a"], rank["b"])
+	require.Less(t, rank["c"], rank["b"])
+
+	explain := p.Explain()
+	byName := map[string]queryopt.PassExplanation{}
+	for _, e := range explain {
+		byName[e.Name] = e
+	}
+
+	require.Equal(t, []string{"a"}, byName["b"].ExplicitAfter)
+	require.Equal(t, []string{"c"}, byName["b"].ImplicitAfter)
+	require.Empty(t, byName["a"].ExplicitAfter)
+	require.Empty(t, byName["a"].ImplicitAfter)
+}
