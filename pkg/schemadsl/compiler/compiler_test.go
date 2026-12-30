@@ -111,6 +111,64 @@ func TestCompile(t *testing.T) {
 			},
 		},
 		{
+			"unused partial with undefined type",
+			withTenantPrefix,
+			`
+use partial
+
+partial secret {
+	relation viewer: organization
+}
+`,
+			"could not lookup definition `sometenant/organization` for relation `viewer`",
+			[]SchemaDefinition{},
+		},
+		{
+			"unused partial with undefined relation on defined type",
+			withTenantPrefix,
+			`
+use partial
+
+definition group {}
+
+partial secret {
+	relation viewer: group#missing
+}
+`,
+			"relation/permission `missing` not found under definition `sometenant/group`",
+			[]SchemaDefinition{},
+		},
+		{
+			"unused partial with undefined caveat",
+			withTenantPrefix,
+			`
+use partial
+
+definition user {}
+
+partial secret {
+	relation viewer: user with missing_caveat
+}
+`,
+			"could not lookup caveat `sometenant/missing_caveat` for relation `viewer`",
+			[]SchemaDefinition{},
+		},
+		{
+			"unused partial with duplicate allowed relation",
+			withTenantPrefix,
+			`
+use partial
+
+definition user {}
+
+partial secret {
+	relation viewer: user | user
+}
+`,
+			"duplicate allowed relation `sometenant/user` on relation `viewer`",
+			[]SchemaDefinition{},
+		},
+		{
 			"more complex partial",
 			withTenantPrefix,
 			`

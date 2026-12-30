@@ -137,6 +137,144 @@ func translate(tctx *translationContext, root *dslNode) (*CompiledSchema, error)
 		}
 	}
 
+	// Partials are translated before object definitions, so references to object
+	// types inside a partial cannot be validated until every definition has been
+	// translated. Validate those references now, but only for partials that are
+	// never referenced by a definition: a partial that is used has its references
+	// validated when it is spliced into the using definition, while an unused
+	// partial would otherwise never be type-checked, allowing invalid schemas to
+	// compile and surfacing errors in the wrong file (or not at all) in the LSP.
+	if !tctx.skipValidate {
+		// Map each defined partial to its prefixed path so we can walk
+		// partial-to-partial references below.
+		partialByPath := make(map[string]*dslNode)
+		for _, topLevelNode := range root.GetChildren() {
+			if topLevelNode.GetType() != dslshape.NodeTypePartial {
+				continue
+			}
+
+			partialName, err := topLevelNode.GetString(dslshape.NodePartialPredicateName)
+			if err != nil {
+				continue
+			}
+
+			partialPath, err := tctx.prefixedPath(partialName)
+			if err != nil {
+				continue
+			}
+
+			partialByPath[partialPath] = topLevelNode
+		}
+
+		// Compute the set of partial paths reachable (directly or
+		// transitively) from object definitions via ...partial references.
+		// A partial that is used has its type references validated when it
+		// is spliced into the using definition, so we only need to validate
+		// partials that are never reached by any definition. An unused
+		// partial would otherwise never be type-checked, allowing invalid
+		// schemas to compile and surfacing errors in the wrong file (or not
+		// at all) in the LSP.
+		reachablePartials := mapz.NewSet[string]()
+		var stack []string
+		for _, topLevelNode := range root.GetChildren() {
+			if topLevelNode.GetType() != dslshape.NodeTypeDefinition {
+				continue
+			}
+
+			for _, child := range topLevelNode.GetChildren() {
+				if child.GetType() != dslshape.NodeTypePartialReference {
+					continue
+				}
+
+				name, err := child.GetString(dslshape.NodePartialReferencePredicateName)
+				if err != nil {
+					continue
+				}
+
+				path, err := tctx.prefixedPath(name)
+				if err != nil {
+					continue
+				}
+
+				if reachablePartials.Add(path) {
+					stack = append(stack, path)
+				}
+			}
+		}
+
+		for len(stack) > 0 {
+			path := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+
+			partialNode, ok := partialByPath[path]
+			if !ok {
+				continue
+			}
+
+			for _, child := range partialNode.GetChildren() {
+				if child.GetType() != dslshape.NodeTypePartialReference {
+					continue
+				}
+
+				name, err := child.GetString(dslshape.NodePartialReferencePredicateName)
+				if err != nil {
+					continue
+				}
+
+				refPath, err := tctx.prefixedPath(name)
+				if err != nil {
+					continue
+				}
+
+				if reachablePartials.Add(refPath) {
+					stack = append(stack, refPath)
+				}
+			}
+		}
+
+		definedDefs := make(map[string]*mapz.Set[string], len(objectDefinitions))
+		for _, def := range objectDefinitions {
+			rels := mapz.NewSet[string]()
+			for _, rel := range def.GetRelation() {
+				rels.Add(rel.GetName())
+			}
+			definedDefs[def.GetName()] = rels
+		}
+
+		definedCaveats := mapz.NewSet[string]()
+		for _, caveatDef := range caveatDefinitions {
+			definedCaveats.Add(caveatDef.GetName())
+		}
+
+		for _, topLevelNode := range root.GetChildren() {
+			if topLevelNode.GetType() != dslshape.NodeTypePartial {
+				continue
+			}
+
+			partialName, err := topLevelNode.GetString(dslshape.NodePartialPredicateName)
+			if err != nil {
+				continue
+			}
+
+			partialPath, err := tctx.prefixedPath(partialName)
+			if err != nil {
+				continue
+			}
+
+			if reachablePartials.Has(partialPath) {
+				continue
+			}
+
+			if _, ok := tctx.compiledPartials[partialPath]; !ok {
+				continue
+			}
+
+			if err := validatePartialTypeRefs(tctx, topLevelNode, definedDefs, definedCaveats); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	// Strip the type annotation metadata if typechecking isn't enabled.
 	if !tctx.enabledFlags.Has("typechecking") {
 		for _, def := range objectDefinitions {
@@ -156,6 +294,117 @@ func translate(tctx *translationContext, root *dslNode) (*CompiledSchema, error)
 		rootNode:           root,
 		mapper:             tctx.mapper,
 	}, nil
+}
+
+// validatePartialTypeRefs checks that every type reference inside an unused
+// partial has no duplicates and resolves to defined object definitions,
+// relations/permissions, and caveats. Because partials are translated before
+// object definitions, this cannot be done while collecting partials, and is
+// done here instead so that the partial's own source location is reported when
+// a reference is invalid (matching loadCompiled's behavior for used partials).
+func validatePartialTypeRefs(tctx *translationContext, partialNode *dslNode, definedDefs map[string]*mapz.Set[string], definedCaveats *mapz.Set[string]) error {
+	var typeNodes []*dslNode
+	for _, child := range partialNode.GetChildren() {
+		if child.GetType() == dslshape.NodeTypeRelation || child.GetType() == dslshape.NodeTypePermission {
+			typeNodes = append(typeNodes, child)
+		}
+	}
+
+	for _, typeNode := range typeNodes {
+		relationName, _ := typeNode.GetString(dslshape.NodePredicateName)
+		encountered := mapz.NewSet[string]()
+		for _, allowedTypesNode := range typeNode.List(dslshape.NodeRelationPredicateAllowedTypes) {
+			switch allowedTypesNode.GetType() {
+			case dslshape.NodeTypeSpecificTypeReference:
+				if err := validatePartialTypeRef(tctx, allowedTypesNode, definedDefs, definedCaveats, encountered, relationName); err != nil {
+					return err
+				}
+			case dslshape.NodeTypeTypeReference:
+				for _, typeRef := range allowedTypesNode.List(dslshape.NodeTypeReferencePredicateType) {
+					if typeRef.GetType() != dslshape.NodeTypeSpecificTypeReference {
+						continue
+					}
+					if err := validatePartialTypeRef(tctx, typeRef, definedDefs, definedCaveats, encountered, relationName); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func sourceForAllowedRelation(allowedRel *core.AllowedRelation) string {
+	caveatAndTraits := ""
+	hasCaveat := allowedRel.GetRequiredCaveat() != nil
+	hasExpiration := allowedRel.GetRequiredExpiration() != nil
+	if hasCaveat || hasExpiration {
+		caveatAndTraits = " with "
+		if hasCaveat {
+			caveatAndTraits += allowedRel.GetRequiredCaveat().GetCaveatName()
+		}
+		if hasCaveat && hasExpiration {
+			caveatAndTraits += " and "
+		}
+		if hasExpiration {
+			caveatAndTraits += "expiration"
+		}
+	}
+
+	if allowedRel.GetPublicWildcard() != nil {
+		return allowedRel.GetNamespace() + ":*" + caveatAndTraits
+	}
+	if rel := allowedRel.GetRelation(); rel != Ellipsis {
+		return allowedRel.GetNamespace() + "#" + rel + caveatAndTraits
+	}
+	return allowedRel.GetNamespace() + caveatAndTraits
+}
+
+// validatePartialTypeRef checks that a single type reference inside an unused
+// partial is not duplicated and resolves to a defined object definition,
+// relation/permission (when specified), and caveat (when specified).
+func validatePartialTypeRef(
+	tctx *translationContext,
+	typeRef *dslNode,
+	definedDefs map[string]*mapz.Set[string],
+	definedCaveats *mapz.Set[string],
+	encountered *mapz.Set[string],
+	relationName string,
+) error {
+	allowedRel, err := translateSpecificTypeReference(tctx, typeRef)
+	if err != nil {
+		return typeRef.Errorf("%w", err)
+	}
+
+	source := sourceForAllowedRelation(allowedRel)
+	if !encountered.Add(source) {
+		return typeRef.Errorf("duplicate allowed relation `%s` on relation `%s`", source, relationName)
+	}
+
+	ns := allowedRel.GetNamespace()
+	rels, ok := definedDefs[ns]
+	if !ok {
+		return typeRef.Errorf("could not lookup definition `%s` for relation `%s`: object definition `%s` not found",
+			ns, relationName, ns)
+	}
+
+	if allowedRel.GetPublicWildcard() == nil && allowedRel.GetRelation() != Ellipsis {
+		if !rels.Has(allowedRel.GetRelation()) {
+			return typeRef.Errorf("relation/permission `%s` not found under definition `%s`",
+				allowedRel.GetRelation(), ns)
+		}
+	}
+
+	if allowedRel.GetRequiredCaveat() != nil {
+		caveatName := allowedRel.GetRequiredCaveat().GetCaveatName()
+		if !definedCaveats.Has(caveatName) {
+			return typeRef.Errorf("could not lookup caveat `%s` for relation `%s`: caveat `%s` not found",
+				caveatName, relationName, caveatName)
+		}
+	}
+
+	return nil
 }
 
 func translateCaveatDefinition(tctx *translationContext, defNode *dslNode) (*core.CaveatDefinition, error) {
