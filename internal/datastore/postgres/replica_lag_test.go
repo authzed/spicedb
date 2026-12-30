@@ -20,6 +20,7 @@ import (
 	pgxcommon "github.com/authzed/spicedb/internal/datastore/postgres/common"
 	pgmigrations "github.com/authzed/spicedb/internal/datastore/postgres/migrations"
 	"github.com/authzed/spicedb/internal/datastore/proxy"
+	"github.com/authzed/spicedb/internal/spiffetls"
 	"github.com/authzed/spicedb/pkg/datastore"
 	"github.com/authzed/spicedb/pkg/migrate"
 	"github.com/authzed/spicedb/pkg/namespace"
@@ -529,7 +530,7 @@ func runMigrations(ctx context.Context, t testing.TB, uri string) {
 	// The xid-backfill migration reads its batch size from the context, as the
 	// standard test bootstrap does.
 	ctx = migrate.BackfillBatchSize.Set(ctx, 1000)
-	driver, err := pgmigrations.NewAlembicPostgresDriver(ctx, uri, datastore.NoCredentialsProvider, false)
+	driver, err := pgmigrations.NewAlembicPostgresDriver(ctx, uri, datastore.NoCredentialsProvider, false, spiffetls.Options{})
 	require.NoError(t, err)
 	defer func() { _ = driver.Close(ctx) }()
 	require.NoError(t, pgmigrations.DatabaseMigrations.Run(ctx, driver, "head", migrate.LiveRun))

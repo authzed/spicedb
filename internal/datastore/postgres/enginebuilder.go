@@ -26,7 +26,7 @@ func newMigrationDriverFromConfig(ctx context.Context, cfg *migration.Config) (*
 	if err != nil {
 		return nil, err
 	}
-	return migrations.NewAlembicPostgresDriver(ctx, cfg.DatastoreURI, credentialsProvider, false)
+	return migrations.NewAlembicPostgresDriver(ctx, cfg.DatastoreURI, credentialsProvider, false, cfg.SPIFFEOptions())
 }
 
 func newDatastoreFromConfig(ctx context.Context, opts datastorecfg.Config) (datastore.Datastore, error) {
@@ -74,6 +74,7 @@ func commonDatastoreOptionsFromConfig(opts datastorecfg.Config) ([]Option, error
 		WithColumnOptimization(opts.ExperimentalColumnOptimization),
 		WatchChangeBufferMaximumSize(watchChangeBufferMaximumSize),
 		IncludeQueryParametersInTraces(opts.IncludeQueryParametersInTraces),
+		WithSPIFFE(opts.SPIFFEOptions()),
 	}, nil
 }
 

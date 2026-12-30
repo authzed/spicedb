@@ -31,6 +31,7 @@ import (
 	"github.com/authzed/spicedb/internal/datastore/postgres/schema"
 	log "github.com/authzed/spicedb/internal/logging"
 	"github.com/authzed/spicedb/internal/sharederrors"
+	"github.com/authzed/spicedb/internal/spiffetls"
 	"github.com/authzed/spicedb/pkg/datastore"
 	"github.com/authzed/spicedb/pkg/datastore/options"
 	"github.com/authzed/spicedb/pkg/spiceerrors"
@@ -150,6 +151,25 @@ func newPostgresDatastore(
 	// Setup the default query execution mode setting, if applicable.
 	pgxcommon.ConfigureDefaultQueryExecMode(pgConfig.ConnConfig)
 
+	// Setup the SPIFFE workload identity, if configured. This runs before
+	// the pool configurations are copied from pgConfig, so that every pool
+	// presents the SVID, and it does not interact with the credentials
+	// provider below, which only supplies the user and password at connect
+	// time. The datastore owns the source: it is closed in Close, and on
+	// every error path out of this constructor.
+	spiffeSource, err := pgxcommon.MaybeConfigureSPIFFE(ctx, pgConfig.ConnConfig, config.spiffeOptions)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", errUnableToInstantiate, err)
+	}
+	constructed := false
+	if spiffeSource != nil {
+		defer func() {
+			if !constructed {
+				_ = spiffeSource.Close()
+			}
+		}()
+	}
+
 	// Setup the credentials provider
 	var credentialsProvider datastore.CredentialsProvider
 	if config.credentialsProviderName != "" {
@@ -254,7 +274,7 @@ func newPostgresDatastore(
 		}
 	}
 
-	collectors, err := registerAndReturnPrometheusCollectors(replicaIndex, isPrimary, readPool, writePool, config.enablePrometheusStats)
+	collectors, err := registerAndReturnPrometheusCollectors(replicaIndex, isPrimary, readPool, writePool, config.enablePrometheusStats, spiffeSource)
 	if err != nil {
 		return nil, err
 	}
@@ -330,6 +350,8 @@ func newPostgresDatastore(
 		readTxOptions:                pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
 		maxRetries:                   config.maxRetries,
 		credentialsProvider:          credentialsProvider,
+		spiffeOptions:                config.spiffeOptions,
+		spiffeSource:                 spiffeSource,
 		isPrimary:                    isPrimary,
 		inStrictReadMode:             config.readStrictMode,
 		filterMaximumIDCount:         config.filterMaximumIDCount,
@@ -378,6 +400,7 @@ func newPostgresDatastore(
 		}
 	}
 
+	constructed = true
 	return datastore, nil
 }
 
@@ -407,6 +430,8 @@ type pgDatastore struct {
 	includeQueryParametersInTraces bool
 
 	credentialsProvider datastore.CredentialsProvider
+	spiffeOptions       spiffetls.Options
+	spiffeSource        *spiffetls.Source
 	uniqueID            atomic.Pointer[string]
 
 	workerGroup             *errgroup.Group
@@ -672,6 +697,10 @@ func (pgd *pgDatastore) Close() error {
 	for _, collector := range pgd.collectors {
 		prometheus.Unregister(collector)
 	}
+
+	if pgd.spiffeSource != nil {
+		return pgd.spiffeSource.Close()
+	}
 	return nil
 }
 
@@ -693,7 +722,7 @@ func errorRetryable(err error) bool {
 }
 
 func (pgd *pgDatastore) ReadyState(ctx context.Context) (datastore.ReadyState, error) {
-	pgDriver, err := migrations.NewAlembicPostgresDriver(ctx, pgd.dburl, pgd.credentialsProvider, pgd.includeQueryParametersInTraces)
+	pgDriver, err := migrations.NewAlembicPostgresDriver(ctx, pgd.dburl, pgd.credentialsProvider, pgd.includeQueryParametersInTraces, pgd.spiffeOptions)
 	if err != nil {
 		return datastore.ReadyState{}, err
 	}
@@ -824,7 +853,7 @@ func currentlyLivingObjects(original sq.SelectBuilder) sq.SelectBuilder {
 
 var _ datastore.Datastore = &pgDatastore{}
 
-func registerAndReturnPrometheusCollectors(replicaIndex int, isPrimary bool, readPool, writePool *pgxpool.Pool, enablePrometheusStats bool) ([]prometheus.Collector, error) {
+func registerAndReturnPrometheusCollectors(replicaIndex int, isPrimary bool, readPool, writePool *pgxpool.Pool, enablePrometheusStats bool, spiffeSource *spiffetls.Source) ([]prometheus.Collector, error) {
 	collectors := []prometheus.Collector{}
 	if !enablePrometheusStats {
 		return collectors, nil
@@ -861,6 +890,15 @@ func registerAndReturnPrometheusCollectors(replicaIndex int, isPrimary bool, rea
 			return collectors, err
 		}
 		collectors = append(collectors, gcCollectors...)
+	}
+
+	if spiffeSource != nil {
+		for _, collector := range spiffeSource.Collectors(dbname) {
+			if err := prometheus.Register(collector); err != nil {
+				return collectors, err
+			}
+			collectors = append(collectors, collector)
+		}
 	}
 
 	return collectors, nil
