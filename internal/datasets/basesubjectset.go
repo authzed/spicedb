@@ -2,6 +2,7 @@ package datasets
 
 import (
 	"maps"
+	"slices"
 
 	"github.com/authzed/spicedb/internal/caveats"
 	core "github.com/authzed/spicedb/pkg/proto/core/v1"
@@ -84,6 +85,11 @@ func (bss BaseSubjectSet[T]) Add(foundSubject T) error {
 		}
 
 		bss.wildcard.setOrNil(updated)
+
+		// Concretes in the set only change the wildcard by removing its exclusions.
+		if len((*updated).GetExcludedSubjects()) == 0 {
+			return nil
+		}
 
 		for _, concrete := range bss.concrete {
 			updated = unionWildcardWithConcrete(updated, concrete, bss.constructor)
@@ -516,6 +522,15 @@ func unionWildcardWithConcrete[T Subject[T]](existing *T, adding T, constructor 
 	//  {* - {user:tom}} | {user:tom} => {*} (and user:tom in the concrete)
 	//  {* - {user:tom}[c1]} | {user:tom}[c2] => {* - {user:tom}[c1 && !c2]} (and user:tom in the concrete)
 	existingWildcard := *existing
+
+	// If the concrete is not excluded, the wildcard is unchanged: return it rather than
+	// constructing a copy, since this runs for every concrete added to a set with a wildcard.
+	if !slices.ContainsFunc(existingWildcard.GetExcludedSubjects(), func(excluded T) bool {
+		return excluded.GetSubjectId() == adding.GetSubjectId()
+	}) {
+		return existing
+	}
+
 	updatedExclusions := make([]T, 0, len(existingWildcard.GetExcludedSubjects()))
 	for _, existingExclusion := range existingWildcard.GetExcludedSubjects() {
 		if existingExclusion.GetSubjectId() == adding.GetSubjectId() {
