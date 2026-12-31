@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
+### Added
+- Postgres: `--datastore-experimental-stable-head-revision` derives the revision used by `fully_consistent` requests from SpiceDB's own transaction table instead of `pg_current_snapshot()`. The Postgres snapshot advances with every transaction on the instance, including those of other databases sharing it, so on a shared instance each `fully_consistent` request got a new revision and missed the dispatch and schema caches. With the flag, the revision only advances when SpiceDB commits. Off by default. (https://github.com/authzed/spicedb/issues/3484)
+
 ### Fixed
 - `memdb`: the in-memory datastore's revision history (used by `serve-testing` and anywhere else the memdb engine is selected) no longer grows without bound. Every committed write retained a full in-memory snapshot forever; snapshots older than the datastore's GC window are now pruned after each write, so memory usage stops growing once writes fall outside that window instead of climbing for the life of the process. Reads at the current head revision, and at any revision still inside the GC window, are unaffected. (https://github.com/authzed/spicedb/issues/2048)
 - Permissions using `self` now respect the requested subject type and relation in lookups. Schema diffs and subject type discovery also handle `self` correctly.
