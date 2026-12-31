@@ -1086,6 +1086,9 @@ func run[T any, R withError](
 		select {
 		case result := <-resultChan:
 			results = append(results, result)
+			if err := result.ResultError(); err != nil {
+				return results, err
+			}
 
 		case <-ctx.Done():
 			log.Ctx(ctx).Trace().Msg("anyCanceled")
