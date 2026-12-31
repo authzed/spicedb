@@ -1126,3 +1126,105 @@ func TestLookupSubjectsOverSchema(t *testing.T) {
 		})
 	}
 }
+
+// nestedGroupsDispatch dispatches LookupSubjects for group:g0#member over the given
+// relationships, and returns how many found subjects the stream carried in total,
+// how many of them were distinct, and the dispatch error.
+func nestedGroupsDispatch(t *testing.T, relationships []tuple.Relationship, depth uint32) (int, int, error) {
+	t.Helper()
+
+	dispatcher, err := NewLocalOnlyDispatcher(MustNewDefaultDispatcherParametersForTesting())
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		dispatcher.Close()
+	})
+
+	ds, err := dsfortesting.NewMemDBDatastoreForTesting(t, 0, 0, memdb.DisableGC)
+	require.NoError(t, err)
+
+	ds, revision := testfixtures.DatastoreFromSchemaAndTestRelationships(t, ds, `
+		definition user {}
+
+		definition group {
+			relation member: user | group#member
+		}`, relationships)
+
+	ctx := datalayer.ContextWithHandle(t.Context())
+	require.NoError(t, datalayer.SetInContext(ctx, datalayer.NewDataLayer(ds)))
+
+	stream := dispatch.NewCollectingDispatchStream[*v1.DispatchLookupSubjectsResponse](ctx)
+	err = dispatcher.DispatchLookupSubjects(&v1.DispatchLookupSubjectsRequest{
+		ResourceRelation: RR("group", "member").ToCoreRR(),
+		ResourceIds:      []string{"g0"},
+		SubjectRelation:  RR("user", "...").ToCoreRR(),
+		Metadata: &v1.ResolverMeta{
+			AtRevision:     revision.String(),
+			DepthRemaining: depth,
+			SchemaHash:     []byte(datalayer.NoSchemaHashForTesting),
+		},
+	}, stream)
+
+	total := 0
+	distinct := map[string]struct{}{}
+	for _, result := range stream.Results() {
+		for _, found := range result.FoundSubjectsByResourceId {
+			total += len(found.FoundSubjects)
+			for _, subject := range found.FoundSubjects {
+				distinct[subject.SubjectId] = struct{}{}
+			}
+		}
+	}
+	return total, len(distinct), err
+}
+
+// TestLookupSubjectsNestedGroupsReturnEachSubjectOnce checks that a subject reachable
+// through several nested groups is returned once, not once per path. Before, every
+// level appended each nested group's subjects to every group containing it, so the
+// results grew with the number of paths: exponentially with the depth.
+func TestLookupSubjectsNestedGroupsReturnEachSubjectOnce(t *testing.T) {
+	t.Run("layers of groups each nested in both groups of the next layer", func(t *testing.T) {
+		// g0 -> {l1a, l1b} -> {l2a, l2b} -> ... -> {lNa, lNb}: 2^N paths to the last
+		// layer. Every group has one user of its own.
+		const layers = 12
+		rels := []tuple.Relationship{tuple.MustParse("group:g0#member@user:u0")}
+		previous := []string{"g0"}
+		for layer := 1; layer <= layers; layer++ {
+			current := []string{fmt.Sprintf("l%da", layer), fmt.Sprintf("l%db", layer)}
+			for _, parent := range previous {
+				for _, child := range current {
+					rels = append(rels, tuple.MustParse("group:"+parent+"#member@group:"+child+"#member"))
+				}
+			}
+			for _, child := range current {
+				rels = append(rels, tuple.MustParse("group:"+child+"#member@user:"+child+"-user"))
+			}
+			previous = current
+		}
+
+		total, distinct, err := nestedGroupsDispatch(t, rels, 50)
+		require.NoError(t, err)
+		require.Equal(t, 1+2*layers, distinct)
+		require.Equal(t, distinct, total, "a subject was returned once per path instead of once")
+	})
+
+	t.Run("groups nested in each other", func(t *testing.T) {
+		// Three groups, each nested in the other two, with one user each. The data is
+		// cyclic, so the lookup still ends with the depth error, but it must get there
+		// without multiplying the subjects at every level.
+		var rels []tuple.Relationship
+		groups := []string{"g0", "g1", "g2"}
+		for _, group := range groups {
+			rels = append(rels, tuple.MustParse("group:"+group+"#member@user:"+group+"-user"))
+			for _, other := range groups {
+				if other != group {
+					rels = append(rels, tuple.MustParse("group:"+group+"#member@group:"+other+"#member"))
+				}
+			}
+		}
+
+		const depth = 16
+		total, _, err := nestedGroupsDispatch(t, rels, depth)
+		require.ErrorContains(t, err, "max depth exceeded")
+		require.LessOrEqual(t, total, len(groups)*depth, "subjects multiplied at every level")
+	})
+}
