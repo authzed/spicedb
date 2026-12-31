@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 
 	"golang.org/x/sync/errgroup"
@@ -643,7 +642,11 @@ func (cl *ConcurrentLookupSubjects) dispatchTo(
 				//	This will produce:
 				//	 - firstdoc => {user:tom, user:sarah, user:fred[somecaveat]}
 				//
-				mappedFoundSubjects := make(map[string]*v1.FoundSubjects)
+				// Subjects are merged into a set per resource: a subject reachable through
+				// several of a resource's children is returned once, not once per child.
+				// Appending instead multiplies the results at every nested level, which
+				// grows exponentially with the depth when the data nests groups in each other.
+				mappedFoundSubjects := datasets.NewSubjectSetByResourceID()
 				for childResourceID, foundSubjects := range result.FoundSubjectsByResourceId {
 					subjectKey := tuple.ONR(resourceType.Namespace, childResourceID, resourceType.Relation)
 					relationships, _ := relationshipsBySubjectONR.Get(subjectKey)
@@ -652,15 +655,11 @@ func (cl *ConcurrentLookupSubjects) dispatchTo(
 					}
 
 					for _, relationship := range relationships {
-						existing := mappedFoundSubjects[relationship.Resource.ObjectID]
-
 						// If the relationship has no caveat, simply map the resource ID.
 						if relationship.OptionalCaveat == nil {
-							combined, err := combineFoundSubjects(existing, foundSubjects)
-							if err != nil {
+							if err := mappedFoundSubjects.UnionWithSubjects(relationship.Resource.ObjectID, foundSubjects.FoundSubjects); err != nil {
 								return nil, false, fmt.Errorf("could not combine caveat-less subjects: %w", err)
 							}
-							mappedFoundSubjects[relationship.Resource.ObjectID] = combined
 							continue
 						}
 
@@ -671,20 +670,15 @@ func (cl *ConcurrentLookupSubjects) dispatchTo(
 							return nil, false, fmt.Errorf("could not combine subject sets: %w", err)
 						}
 
-						combined, err := combineFoundSubjects(
-							existing,
-							foundSubjectSet.WithParentCaveatExpression(wrapCaveat(relationship.OptionalCaveat)).AsFoundSubjects(),
-						)
-						if err != nil {
+						caveated := foundSubjectSet.WithParentCaveatExpression(wrapCaveat(relationship.OptionalCaveat)).AsFoundSubjects()
+						if err := mappedFoundSubjects.UnionWithSubjects(relationship.Resource.ObjectID, caveated.FoundSubjects); err != nil {
 							return nil, false, fmt.Errorf("could not combine caveated subjects: %w", err)
 						}
-
-						mappedFoundSubjects[relationship.Resource.ObjectID] = combined
 					}
 				}
 
 				return &v1.DispatchLookupSubjectsResponse{
-					FoundSubjectsByResourceId: mappedFoundSubjects,
+					FoundSubjectsByResourceId: mappedFoundSubjects.AsMap(),
 					Metadata:                  addCallToResponseMetadata(result.Metadata),
 				}, true, nil
 			},
@@ -708,23 +702,6 @@ func (cl *ConcurrentLookupSubjects) dispatchTo(
 	})
 
 	return g.Wait()
-}
-
-func combineFoundSubjects(existing *v1.FoundSubjects, toAdd *v1.FoundSubjects) (*v1.FoundSubjects, error) {
-	if existing == nil {
-		// toAdd.FoundSubjects may share a backing array with other resources.
-		// We need to prevent appends overwriting each other when the backing array is shared, therefore we clip the slice to remove the extra capacity.
-		// By doing so, we ensure that the next append operation will allocate a new backing array.
-		return &v1.FoundSubjects{FoundSubjects: slices.Clip(toAdd.FoundSubjects)}, nil
-	}
-
-	if toAdd == nil {
-		return nil, errors.New("toAdd FoundSubject cannot be nil")
-	}
-
-	return &v1.FoundSubjects{
-		FoundSubjects: append(existing.FoundSubjects, toAdd.FoundSubjects...),
-	}, nil
 }
 
 type lookupSubjectsReducer interface {

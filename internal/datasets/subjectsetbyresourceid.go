@@ -49,13 +49,21 @@ func (ssr SubjectSetByResourceID) UnionWith(other map[string]*v1.FoundSubjects) 
 			return fmt.Errorf("received nil FoundSubjects in other map of SubjectSetByResourceID's UnionWith for key %s", resourceID)
 		}
 
-		for _, subject := range subjects.FoundSubjects {
-			if err := ssr.add(resourceID, subject); err != nil {
-				return err
-			}
+		if err := ssr.UnionWithSubjects(resourceID, subjects.FoundSubjects); err != nil {
+			return err
 		}
 	}
 
+	return nil
+}
+
+// UnionWithSubjects unions the set of the given resource ID with the subjects provided.
+func (ssr SubjectSetByResourceID) UnionWithSubjects(resourceID string, subjects []*v1.FoundSubject) error {
+	for _, subject := range subjects {
+		if err := ssr.add(resourceID, subject); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
