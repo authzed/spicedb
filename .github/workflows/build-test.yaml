@@ -78,11 +78,11 @@ jobs:
     steps:
       - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7.0.1
       - uses: "authzed/actions/setup-go@main"
-      - uses: "docker/login-action@dbcb813823bdd20940b903addbd779551569679f" # v4.6.0
+      - uses: "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550" # v4.8.0
         with:
           username: "${{ env.DOCKERHUB_PUBLIC_USER }}"
           password: "${{ env.DOCKERHUB_PUBLIC_ACCESS_TOKEN }}"
-      - uses: "authzed/actions/go-build@70432bd54a9e690d7fe19817dda46d8e4c0a2c3a" # main
+      - uses: "authzed/actions/go-build@3567ec6b1afa8313d49d1e53fc70d72ca32bf85d" # main
         with:
           ldflags: "-checklinkname=0"
       # Skipped for pull requests from forks, which then build the image with plain
@@ -106,7 +106,7 @@ jobs:
       - name: "Unit tests with coverage"
         run: "go run mage.go test:unitCover"
       - name: "Coverage"
-        uses: "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5" # v7.1.1
+        uses: "codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32" # v7.2.0
         with:
           files: "./coverage.txt"
           token: "${{ secrets.CODECOV_TOKEN }}"
@@ -134,14 +134,14 @@ jobs:
     steps:
       - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7.0.1
       - uses: "authzed/actions/setup-go@main"
-      - uses: "docker/login-action@dbcb813823bdd20940b903addbd779551569679f" # v4.6.0
+      - uses: "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550" # v4.8.0
         with:
           username: "${{ env.DOCKERHUB_PUBLIC_USER }}"
           password: "${{ env.DOCKERHUB_PUBLIC_ACCESS_TOKEN }}"
       - name: "Integration tests with coverage"
         run: "go run mage.go test:integrationCover"
       - name: "Coverage"
-        uses: "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5" # v7.1.1
+        uses: "codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32" # v7.2.0
         with:
           files: "./coverage.txt"
           token: "${{ secrets.CODECOV_TOKEN }}"
@@ -162,7 +162,7 @@ jobs:
       - uses: "authzed/actions/setup-go@main"
         if: |
           needs.paths-filter.outputs.codechange == 'true'
-      - uses: "docker/login-action@dbcb813823bdd20940b903addbd779551569679f" # v4.6.0
+      - uses: "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550" # v4.8.0
         if: |
           needs.paths-filter.outputs.codechange == 'true'
         with:
@@ -175,7 +175,7 @@ jobs:
       - name: "Coverage"
         if: |
           needs.paths-filter.outputs.codechange == 'true'
-        uses: "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5" # v7.1.1
+        uses: "codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32" # v7.2.0
         with:
           files: "./coverage.txt"
           token: "${{ secrets.CODECOV_TOKEN }}"
@@ -196,7 +196,7 @@ jobs:
       - uses: "authzed/actions/setup-go@main"
         if: |
           needs.paths-filter.outputs.codechange == 'true'
-      - uses: "docker/login-action@dbcb813823bdd20940b903addbd779551569679f" # v4.6.0
+      - uses: "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550" # v4.8.0
         if: |
           needs.paths-filter.outputs.codechange == 'true'
         with:
@@ -209,7 +209,7 @@ jobs:
       - name: "Coverage"
         if: |
           needs.paths-filter.outputs.codechange == 'true'
-        uses: "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5" # v7.1.1
+        uses: "codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32" # v7.2.0
         with:
           files: "./coverage.txt"
           token: "${{ secrets.CODECOV_TOKEN }}"
@@ -231,7 +231,7 @@ jobs:
       - uses: "authzed/actions/setup-go@main"
         if: |
           needs.paths-filter.outputs.codechange == 'true'
-      - uses: "docker/login-action@dbcb813823bdd20940b903addbd779551569679f" # v4.6.0
+      - uses: "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550" # v4.8.0
         if: |
           needs.paths-filter.outputs.codechange == 'true'
         with:
@@ -244,7 +244,7 @@ jobs:
       - name: "Coverage"
         if: |
           needs.paths-filter.outputs.codechange == 'true'
-        uses: "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5" # v7.1.1
+        uses: "codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32" # v7.2.0
         with:
           files: "./coverage.txt"
           token: "${{ secrets.CODECOV_TOKEN }}"
@@ -266,7 +266,7 @@ jobs:
       - uses: "authzed/actions/setup-go@main"
         if: |
           needs.paths-filter.outputs.codechange == 'true'
-      - uses: "docker/login-action@dbcb813823bdd20940b903addbd779551569679f" # v4.6.0
+      - uses: "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550" # v4.8.0
         if: |
           needs.paths-filter.outputs.codechange == 'true'
         with:
@@ -279,7 +279,7 @@ jobs:
       - name: "Coverage"
         if: |
           needs.paths-filter.outputs.codechange == 'true'
-        uses: "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5" # v7.1.1
+        uses: "codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32" # v7.2.0
         with:
           files: "./coverage.txt"
           token: "${{ secrets.CODECOV_TOKEN }}"
@@ -305,7 +305,7 @@ jobs:
       - uses: "authzed/actions/setup-go@main"
         if: |
           needs.paths-filter.outputs.codechange == 'true'
-      - uses: "docker/login-action@dbcb813823bdd20940b903addbd779551569679f" # v4.6.0
+      - uses: "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550" # v4.8.0
         if: |
           needs.paths-filter.outputs.codechange == 'true'
         with:
@@ -318,7 +318,7 @@ jobs:
       - name: "Coverage"
         if: |
           needs.paths-filter.outputs.codechange == 'true'
-        uses: "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5" # v7.1.1
+        uses: "codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32" # v7.2.0
         with:
           files: "./coverage.txt"
           token: "${{ secrets.CODECOV_TOKEN }}"
@@ -344,7 +344,7 @@ jobs:
       - uses: "authzed/actions/setup-go@main"
         if: |
           needs.paths-filter.outputs.codechange == 'true'
-      - uses: "docker/login-action@dbcb813823bdd20940b903addbd779551569679f" # v4.6.0
+      - uses: "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550" # v4.8.0
         if: |
           needs.paths-filter.outputs.codechange == 'true'
         with:
@@ -357,7 +357,7 @@ jobs:
       - name: "Coverage"
         if: |
           needs.paths-filter.outputs.codechange == 'true'
-        uses: "codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5" # v7.1.1
+        uses: "codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32" # v7.2.0
         with:
           files: "./coverage.txt"
           token: "${{ secrets.CODECOV_TOKEN }}"
@@ -384,7 +384,7 @@ jobs:
           cache-dependency-path: "e2e/go.sum"
       - name: "Run e2e"
         run: "go run mage.go test:e2e 22.1.5"
-      - uses: "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" # v7.0.1
+      - uses: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" # v7.0.2
         if: "always()"
         # this upload step is really flaky, don't fail the job if it fails
         continue-on-error: true
@@ -467,7 +467,7 @@ jobs:
       - uses: "authzed/actions/setup-go@main"
       - name: "Generate Protos"
         run: "go run mage.go gen:proto"
-      - uses: "chainguard-dev/actions/nodiff@0bacfe710021b5ad6d8886a53a34c40072f2fc90" # main
+      - uses: "chainguard-dev/actions/nodiff@0863f45219c1d06a5b4e5673ac9c479e0c584fa3" # main
         with:
           path: ""
           fixup-command: "go run mage.go gen:proto"
