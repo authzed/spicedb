@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"sync"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/authzed/spicedb/internal/taskrunner"
 	"github.com/authzed/spicedb/internal/telemetry/otelconv"
 	caveattypes "github.com/authzed/spicedb/pkg/caveats/types"
+	"github.com/authzed/spicedb/pkg/cursor"
 	"github.com/authzed/spicedb/pkg/datalayer"
 	"github.com/authzed/spicedb/pkg/genutil/mapz"
 	core "github.com/authzed/spicedb/pkg/proto/core/v1"
@@ -104,6 +106,9 @@ func (rdc *checkAndDispatchRunner) runChecker(ctx context.Context, startingIndex
 		return nil
 	}
 	rdc.lock.Unlock()
+	if startingIndex < 0 || startingIndex > len(rdc.filteredSubjectIDs) {
+		return cursor.NewInvalidCursorErr(fmt.Errorf("cursor offset %d is out of range for %d subjects", startingIndex, len(rdc.filteredSubjectIDs)))
+	}
 
 	endingIndex := min(startingIndex+int(rdc.dispatchChunkSize), len(rdc.filteredSubjectIDs))
 	resourceIDsToCheck := rdc.filteredSubjectIDs[startingIndex:endingIndex]

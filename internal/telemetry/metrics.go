@@ -35,12 +35,11 @@ func SpiceDBClusterInfoCollector(ctx context.Context, subsystem, dsEngine string
 		return nil, fmt.Errorf("unable to get hostname: %w", err)
 	}
 
-	dbStats, err := ds.Statistics(ctx)
+	clusterID, err := ds.UniqueID(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("unable to query DB stats: %w", err)
+		return nil, fmt.Errorf("unable to query datastore unique ID: %w", err)
 	}
 
-	clusterID := dbStats.UniqueID
 	buildInfo, ok := debug.ReadBuildInfo()
 	if !ok {
 		return nil, errors.New("failed to read BuildInfo")
@@ -92,11 +91,10 @@ func registerTelemetryCollector(datastoreEngine string, ds datastore.Datastore) 
 		return nil, nil, fmt.Errorf("unable to get hostname: %w", err)
 	}
 
-	dbStats, err := ds.Statistics(ctx)
+	clusterID, err := ds.UniqueID(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("unable to query DB stats: %w", err)
+		return nil, nil, fmt.Errorf("unable to query datastore unique ID: %w", err)
 	}
-	clusterID := dbStats.UniqueID
 
 	collector := &collector{
 		ds: ds,
